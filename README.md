@@ -17,7 +17,11 @@ pnpm collect:wrapped --agent codex --year 2026 --timezone Asia/Shanghai
 
 ## 公开 Skill 与发布验收
 
-当前线上版本使用 [静态版 Wrangler 配置](wrangler.home.jsonc)，仅发布首页、Skill 和所需资源。运行 `pnpm check:skill:http --production --home` 可对照本地 `dist/home` 快照复核。查看 [Stage 03.6 验收记录](docs/public-skill-acceptance.md) 了解发行版本及客户端实测范围。
+当前线上版本使用 [静态版 Wrangler 配置](wrangler.home.jsonc)，发布[首页](https://wrapped.codetoken.cloud/)、[2026 年示例报告](https://wrapped.codetoken.cloud/report/2026)、[Skill](https://wrapped.codetoken.cloud/skill.md) 和所需资源。报告页使用内置演示数据。首页入口和预渲染路由共用 [featuredReportUrl](app/constants/featured-report.ts)。静态版不包含登录、支付、D1 或业务 API。
+
+- `pnpm build:home` 校验 Skill 和首页链接，生成 `dist/home`。用 `pnpm exec wrangler deploy --config wrangler.home.jsonc --dry-run` 检查发布包。
+- `pnpm deploy:home` 重新构建并发布到 `wrapped.codetoken.cloud`。
+- 发布后运行 `pnpm check:skill:http --production --home`，对照本次发布产物核对报告入口、报告页和 Skill。此前的客户端实测范围见 [Stage 03.6 验收记录](docs/public-skill-acceptance.md)。
 
 完整应用另用 `pnpm deploy:check` 核对生成文件、Nuxt 构建产物和首页 Prompt 的版本与摘要，再运行 Wrangler 发布演练。使用 `pnpm check:skill:http http://127.0.0.1:18736` 核对该端口上正在运行的本地 Worker。完整应用的 `wrangler.jsonc` 仍配置了不同的 Worker，切换前请核对域名归属。
 

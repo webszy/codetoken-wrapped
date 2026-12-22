@@ -9,6 +9,7 @@
   ],
   "assets": {
     "directory": "./dist/home",
+    "html_handling": "drop-trailing-slash",
     "not_found_handling": "none"
   }
 }

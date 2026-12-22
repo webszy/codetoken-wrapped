@@ -11,7 +11,8 @@ const brand = config.public.siteName
 const headline = 'Your Year in AI Coding.'
 const words = headline.split(' ')
 const description = `Turn your AI coding journey into a personal ${reportYear} Wrapped worth sharing.`
-const origin = useRequestURL().origin
+// Nuxt prerenders on localhost. Keep the public Skill URL in the static HTML.
+const origin = import.meta.prerender ? config.public.siteUrl : useRequestURL().origin
 const selectedAgent = ref<RainAgent>('all')
 const wrappedPrompt = computed(() => createWrappedPrompt(origin, selectedAgent.value))
 const agentOptions = rainAgents.map(value => ({ value, label: value.charAt(0).toUpperCase() + value.slice(1) }))
