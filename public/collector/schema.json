@@ -1,0 +1,205 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "CodeToken Wrapped v0.1 — 2026 Codex usage",
+  "definitions": {
+    "count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "source",
+    "year",
+    "timezone",
+    "status",
+    "coverage",
+    "tokens",
+    "activeDays",
+    "longestStreak",
+    "sessions",
+    "dailyTokens",
+    "modelTokens",
+    "hourlyActivity",
+    "diagnostics"
+  ],
+  "properties": {
+    "version": {
+      "const": "0.1"
+    },
+    "source": {
+      "const": "codex"
+    },
+    "year": {
+      "const": 2026
+    },
+    "timezone": {
+      "const": "UTC"
+    },
+    "status": {
+      "enum": [
+        "ok",
+        "no_data",
+        "partial",
+        "error"
+      ]
+    },
+    "coverage": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "from",
+            "to"
+          ],
+          "properties": {
+            "from": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^2026-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+            },
+            "to": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^2026-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+            }
+          }
+        }
+      ]
+    },
+    "tokens": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total",
+        "input",
+        "output",
+        "cachedInput"
+      ],
+      "properties": {
+        "total": {
+          "$ref": "#/definitions/count"
+        },
+        "input": {
+          "$ref": "#/definitions/count"
+        },
+        "output": {
+          "$ref": "#/definitions/count"
+        },
+        "cachedInput": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/count"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "activeDays": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 365
+    },
+    "longestStreak": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 365
+    },
+    "sessions": {
+      "$ref": "#/definitions/count"
+    },
+    "dailyTokens": {
+      "type": "object",
+      "propertyNames": {
+        "format": "date",
+        "pattern": "^2026-\\d{2}-\\d{2}$"
+      },
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 9007199254740991
+      }
+    },
+    "modelTokens": {
+      "type": "object",
+      "propertyNames": {
+        "enum": [
+          "gpt-5",
+          "gpt-5-mini",
+          "gpt-5-codex",
+          "gpt-5.1",
+          "gpt-5.1-codex",
+          "gpt-5.1-codex-max",
+          "gpt-5.1-codex-mini",
+          "gpt-5.2",
+          "gpt-5.2-codex",
+          "gpt-5.3-codex",
+          "gpt-5.3-codex-spark",
+          "gpt-5.4",
+          "gpt-5.4-mini",
+          "gpt-5.5",
+          "gpt-5.6-sol",
+          "gpt-5.6-terra",
+          "gpt-6-astra",
+          "gpt-6-sol",
+          "gpt-6-luna",
+          "gpt-6.1-sol",
+          "gpt-6.1-terra",
+          "gpt-6.2-sol",
+          "gpt-6.2-astra",
+          "gpt-6.3-astra",
+          "codex-auto-review",
+          "o3",
+          "o4-mini",
+          "unknown"
+        ]
+      },
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 9007199254740991
+      }
+    },
+    "hourlyActivity": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^([01][0-9]|2[0-3])$"
+      },
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 9007199254740991
+      }
+    },
+    "diagnostics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "duplicates",
+        "skippedRecords",
+        "readErrors"
+      ],
+      "properties": {
+        "duplicates": {
+          "$ref": "#/definitions/count"
+        },
+        "skippedRecords": {
+          "$ref": "#/definitions/count"
+        },
+        "readErrors": {
+          "$ref": "#/definitions/count"
+        }
+      }
+    }
+  }
+}

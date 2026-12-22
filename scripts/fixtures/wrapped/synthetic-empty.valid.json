@@ -1,0 +1,88 @@
+{
+  "schemaVersion": "1.0.0",
+  "metadata": {
+    "year": 2026,
+    "startAt": "2025-12-31T16:00:00.000Z",
+    "endAt": "2026-12-22T00:00:00.000Z",
+    "collectedAt": "2026-12-22T00:00:00.000Z",
+    "generatedAt": "2026-12-22T00:00:02.000Z",
+    "timeZone": "Asia/Shanghai",
+    "collectorVersion": "0.0.1",
+    "scope": "current_device_available_history"
+  },
+  "selection": {
+    "mode": "selected",
+    "selectedAgentIds": [
+      "grok-cli"
+    ],
+    "discoveredAgentIds": [],
+    "includedAgentIds": []
+  },
+  "coverage": {
+    "status": "not_detected",
+    "firstRecordAt": null,
+    "lastRecordAt": null,
+    "tokenCoverage": {
+      "totalTokens": "none",
+      "inputTokens": "none",
+      "outputTokens": "none",
+      "cachedReadTokens": "none",
+      "cacheCreationTokens": "none",
+      "reasoningTokens": "none"
+    },
+    "timePrecision": "none",
+    "omittedRecords": 0,
+    "agents": [
+      {
+        "agentId": "grok-cli",
+        "adapterVersion": "0.0.1",
+        "sources": [],
+        "status": "not_detected",
+        "firstRecordAt": null,
+        "lastRecordAt": null,
+        "tokenCoverage": {
+          "totalTokens": "none",
+          "inputTokens": "none",
+          "outputTokens": "none",
+          "cachedReadTokens": "none",
+          "cacheCreationTokens": "none",
+          "reasoningTokens": "none"
+        },
+        "timePrecision": "none",
+        "omittedRecords": 0
+      }
+    ]
+  },
+  "summary": {
+    "tokens": {
+      "totalTokens": null,
+      "inputTokens": null,
+      "outputTokens": null,
+      "cachedReadTokens": null,
+      "cacheCreationTokens": null,
+      "reasoningTokens": null
+    },
+    "modelRequests": null,
+    "sessions": null,
+    "agentCount": 0,
+    "modelCount": 0,
+    "activityEvents": 0
+  },
+  "agents": [],
+  "models": [],
+  "daily": [],
+  "hourly": [],
+  "activity": {
+    "activeDays": 0,
+    "longestStreak": 0,
+    "peakDayTokens": null,
+    "peakDate": null,
+    "mostActiveHour": null
+  },
+  "unattributed": {
+    "models": [],
+    "date": null,
+    "hour": null
+  },
+  "warnings": []
+}

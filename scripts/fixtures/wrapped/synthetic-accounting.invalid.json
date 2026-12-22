@@ -1,0 +1,153 @@
+{
+  "schemaVersion": "1.0.0",
+  "metadata": {
+    "year": 2026,
+    "startAt": "2025-12-31T16:00:00.000Z",
+    "endAt": "2026-12-22T00:00:00.000Z",
+    "collectedAt": "2026-12-22T00:00:00.000Z",
+    "generatedAt": "2026-12-22T00:00:02.000Z",
+    "timeZone": "Asia/Shanghai",
+    "collectorVersion": "0.0.1",
+    "scope": "current_device_available_history"
+  },
+  "selection": {
+    "mode": "selected",
+    "selectedAgentIds": [
+      "codex"
+    ],
+    "discoveredAgentIds": [
+      "codex"
+    ],
+    "includedAgentIds": [
+      "codex"
+    ]
+  },
+  "coverage": {
+    "status": "success",
+    "firstRecordAt": "2025-12-31T17:00:00.000Z",
+    "lastRecordAt": "2025-12-31T17:00:00.000Z",
+    "tokenCoverage": {
+      "totalTokens": "complete",
+      "inputTokens": "complete",
+      "outputTokens": "complete",
+      "cachedReadTokens": "complete",
+      "cacheCreationTokens": "complete",
+      "reasoningTokens": "complete"
+    },
+    "timePrecision": "event",
+    "omittedRecords": 0,
+    "agents": [
+      {
+        "agentId": "codex",
+        "adapterVersion": "0.0.1",
+        "sources": [
+          {
+            "type": "codex_usage_record",
+            "firstRecordAt": "2025-12-31T17:00:00.000Z",
+            "lastRecordAt": "2025-12-31T17:00:00.000Z"
+          }
+        ],
+        "status": "success",
+        "firstRecordAt": "2025-12-31T17:00:00.000Z",
+        "lastRecordAt": "2025-12-31T17:00:00.000Z",
+        "tokenCoverage": {
+          "totalTokens": "complete",
+          "inputTokens": "complete",
+          "outputTokens": "complete",
+          "cachedReadTokens": "complete",
+          "cacheCreationTokens": "complete",
+          "reasoningTokens": "complete"
+        },
+        "timePrecision": "event",
+        "omittedRecords": 0
+      }
+    ]
+  },
+  "summary": {
+    "tokens": {
+      "totalTokens": 0,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "cachedReadTokens": 0,
+      "cacheCreationTokens": 0,
+      "reasoningTokens": 0
+    },
+    "modelRequests": 1,
+    "sessions": 1,
+    "agentCount": 1,
+    "modelCount": 1,
+    "activityEvents": 1
+  },
+  "agents": [
+    {
+      "agentId": "codex",
+      "tokens": {
+        "totalTokens": 0,
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cachedReadTokens": 0,
+        "cacheCreationTokens": 0,
+        "reasoningTokens": 0
+      },
+      "modelRequests": 1,
+      "sessions": 1,
+      "status": "success"
+    }
+  ],
+  "models": [
+    {
+      "agentId": "codex",
+      "modelId": "gpt-5",
+      "tokens": {
+        "totalTokens": 0,
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cachedReadTokens": 0,
+        "cacheCreationTokens": 0,
+        "reasoningTokens": 0
+      },
+      "modelRequests": 1
+    }
+  ],
+  "daily": [
+    {
+      "date": "2026-01-01",
+      "tokens": {
+        "totalTokens": 0,
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cachedReadTokens": 0,
+        "cacheCreationTokens": 0,
+        "reasoningTokens": 0
+      },
+      "activityEvents": 1
+    }
+  ],
+  "hourly": [
+    {
+      "hour": 1,
+      "tokens": {
+        "totalTokens": 1,
+        "inputTokens": 1,
+        "outputTokens": 0,
+        "cachedReadTokens": 0,
+        "cacheCreationTokens": 0,
+        "reasoningTokens": 0
+      },
+      "activityEvents": 1
+    }
+  ],
+  "activity": {
+    "activeDays": 1,
+    "longestStreak": 1,
+    "peakDayTokens": 0,
+    "peakDate": "2026-01-01",
+    "mostActiveHour": 1
+  },
+  "unattributed": {
+    "models": [],
+    "date": null,
+    "hour": null
+  },
+  "warnings": []
+}

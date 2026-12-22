@@ -1,0 +1,263 @@
+{
+  "schemaVersion": "1.0.0",
+  "metadata": {
+    "year": 2026,
+    "startAt": "2026-01-01T00:00:00.000Z",
+    "endAt": "2026-12-20T00:00:00.000Z",
+    "collectedAt": "2026-12-20T00:00:00.000Z",
+    "generatedAt": "2026-12-20T00:00:00.000Z",
+    "timeZone": "UTC",
+    "collectorVersion": "1.0.0",
+    "scope": "current_device_available_history"
+  },
+  "selection": {
+    "mode": "auto",
+    "selectedAgentIds": [],
+    "discoveredAgentIds": [
+      "codex",
+      "claude-code"
+    ],
+    "includedAgentIds": [
+      "codex",
+      "claude-code"
+    ]
+  },
+  "coverage": {
+    "status": "success",
+    "firstRecordAt": "2026-01-01T01:00:00.000Z",
+    "lastRecordAt": "2026-01-01T01:00:00.000Z",
+    "tokenCoverage": {
+      "totalTokens": "complete",
+      "inputTokens": "complete",
+      "outputTokens": "complete",
+      "cachedReadTokens": "complete",
+      "cacheCreationTokens": "complete",
+      "reasoningTokens": "partial"
+    },
+    "timePrecision": "event",
+    "omittedRecords": 0,
+    "agents": [
+      {
+        "agentId": "codex",
+        "adapterVersion": "1.0.0",
+        "sources": [
+          {
+            "type": "codex_usage_record",
+            "firstRecordAt": "2026-01-01T01:00:00.000Z",
+            "lastRecordAt": "2026-01-01T01:00:00.000Z"
+          }
+        ],
+        "status": "success",
+        "firstRecordAt": "2026-01-01T01:00:00.000Z",
+        "lastRecordAt": "2026-01-01T01:00:00.000Z",
+        "tokenCoverage": {
+          "totalTokens": "complete",
+          "inputTokens": "complete",
+          "outputTokens": "complete",
+          "cachedReadTokens": "complete",
+          "cacheCreationTokens": "complete",
+          "reasoningTokens": "complete"
+        },
+        "timePrecision": "event",
+        "omittedRecords": 0
+      },
+      {
+        "agentId": "claude-code",
+        "adapterVersion": "1.0.0",
+        "sources": [
+          {
+            "type": "claude_messages",
+            "firstRecordAt": "2026-01-01T01:00:00.000Z",
+            "lastRecordAt": "2026-01-01T01:00:00.000Z"
+          }
+        ],
+        "status": "success",
+        "firstRecordAt": "2026-01-01T01:00:00.000Z",
+        "lastRecordAt": "2026-01-01T01:00:00.000Z",
+        "tokenCoverage": {
+          "totalTokens": "complete",
+          "inputTokens": "complete",
+          "outputTokens": "complete",
+          "cachedReadTokens": "complete",
+          "cacheCreationTokens": "complete",
+          "reasoningTokens": "none"
+        },
+        "timePrecision": "event",
+        "omittedRecords": 0
+      },
+      {
+        "agentId": "grok-cli",
+        "adapterVersion": "1.0.0",
+        "sources": [],
+        "status": "not_detected",
+        "firstRecordAt": null,
+        "lastRecordAt": null,
+        "tokenCoverage": {
+          "totalTokens": "none",
+          "inputTokens": "none",
+          "outputTokens": "none",
+          "cachedReadTokens": "none",
+          "cacheCreationTokens": "none",
+          "reasoningTokens": "none"
+        },
+        "timePrecision": "none",
+        "omittedRecords": 0
+      },
+      {
+        "agentId": "antigravity-cli",
+        "adapterVersion": "1.0.0",
+        "sources": [],
+        "status": "not_detected",
+        "firstRecordAt": null,
+        "lastRecordAt": null,
+        "tokenCoverage": {
+          "totalTokens": "none",
+          "inputTokens": "none",
+          "outputTokens": "none",
+          "cachedReadTokens": "none",
+          "cacheCreationTokens": "none",
+          "reasoningTokens": "none"
+        },
+        "timePrecision": "none",
+        "omittedRecords": 0
+      },
+      {
+        "agentId": "antigravity-ide",
+        "adapterVersion": "1.0.0",
+        "sources": [],
+        "status": "not_detected",
+        "firstRecordAt": null,
+        "lastRecordAt": null,
+        "tokenCoverage": {
+          "totalTokens": "none",
+          "inputTokens": "none",
+          "outputTokens": "none",
+          "cachedReadTokens": "none",
+          "cacheCreationTokens": "none",
+          "reasoningTokens": "none"
+        },
+        "timePrecision": "none",
+        "omittedRecords": 0
+      }
+    ]
+  },
+  "summary": {
+    "tokens": {
+      "totalTokens": 215,
+      "inputTokens": 190,
+      "outputTokens": 25,
+      "cachedReadTokens": 100,
+      "cacheCreationTokens": 30,
+      "reasoningTokens": null
+    },
+    "modelRequests": 2,
+    "sessions": 2,
+    "agentCount": 2,
+    "modelCount": 2,
+    "activityEvents": 2
+  },
+  "agents": [
+    {
+      "agentId": "codex",
+      "tokens": {
+        "totalTokens": 120,
+        "inputTokens": 100,
+        "outputTokens": 20,
+        "cachedReadTokens": 60,
+        "cacheCreationTokens": 10,
+        "reasoningTokens": 5
+      },
+      "modelRequests": 1,
+      "sessions": 1,
+      "status": "success"
+    },
+    {
+      "agentId": "claude-code",
+      "tokens": {
+        "totalTokens": 95,
+        "inputTokens": 90,
+        "outputTokens": 5,
+        "cachedReadTokens": 40,
+        "cacheCreationTokens": 20,
+        "reasoningTokens": null
+      },
+      "modelRequests": 1,
+      "sessions": 1,
+      "status": "success"
+    }
+  ],
+  "models": [
+    {
+      "agentId": "codex",
+      "modelId": "gpt-5",
+      "tokens": {
+        "totalTokens": 120,
+        "inputTokens": 100,
+        "outputTokens": 20,
+        "cachedReadTokens": 60,
+        "cacheCreationTokens": 10,
+        "reasoningTokens": 5
+      },
+      "modelRequests": 1
+    },
+    {
+      "agentId": "claude-code",
+      "modelId": "claude-opus-4-6",
+      "tokens": {
+        "totalTokens": 95,
+        "inputTokens": 90,
+        "outputTokens": 5,
+        "cachedReadTokens": 40,
+        "cacheCreationTokens": 20,
+        "reasoningTokens": null
+      },
+      "modelRequests": 1
+    }
+  ],
+  "daily": [
+    {
+      "date": "2026-01-01",
+      "tokens": {
+        "totalTokens": 215,
+        "inputTokens": 190,
+        "outputTokens": 25,
+        "cachedReadTokens": 100,
+        "cacheCreationTokens": 30,
+        "reasoningTokens": null
+      },
+      "activityEvents": 2
+    }
+  ],
+  "hourly": [
+    {
+      "hour": 1,
+      "tokens": {
+        "totalTokens": 215,
+        "inputTokens": 190,
+        "outputTokens": 25,
+        "cachedReadTokens": 100,
+        "cacheCreationTokens": 30,
+        "reasoningTokens": null
+      },
+      "activityEvents": 2
+    }
+  ],
+  "activity": {
+    "activeDays": 1,
+    "longestStreak": 1,
+    "peakDayTokens": 215,
+    "peakDate": "2026-01-01",
+    "mostActiveHour": 1
+  },
+  "unattributed": {
+    "models": [],
+    "date": null,
+    "hour": null
+  },
+  "warnings": [
+    {
+      "code": "PARTIAL_TOKEN_COVERAGE",
+      "count": 1
+    }
+  ]
+}

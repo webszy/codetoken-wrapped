@@ -1,0 +1,759 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "year": {
+          "type": "integer",
+          "minimum": 2000,
+          "maximum": 2099
+        },
+        "startAt": {
+          "$ref": "#/definitions/Instant"
+        },
+        "endAt": {
+          "$ref": "#/definitions/Instant"
+        },
+        "collectedAt": {
+          "$ref": "#/definitions/Instant"
+        },
+        "generatedAt": {
+          "$ref": "#/definitions/Instant"
+        },
+        "timeZone": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^(?:UTC|(?:Africa|America|Antarctica|Arctic|Asia|Atlantic|Australia|Europe|Indian|Pacific|Etc)\\/[A-Za-z][A-Za-z0-9_+-]*(?:\\/[A-Za-z][A-Za-z0-9_+-]*)?)$"
+        },
+        "collectorVersion": {
+          "$ref": "#/definitions/ReleaseVersion"
+        },
+        "scope": {
+          "type": "string",
+          "const": "current_device_available_history"
+        }
+      },
+      "required": [
+        "year",
+        "startAt",
+        "endAt",
+        "collectedAt",
+        "generatedAt",
+        "timeZone",
+        "collectorVersion",
+        "scope"
+      ],
+      "additionalProperties": false
+    },
+    "selection": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "selected",
+            "auto"
+          ]
+        },
+        "selectedAgentIds": {
+          "$ref": "#/definitions/AgentList"
+        },
+        "discoveredAgentIds": {
+          "$ref": "#/definitions/AgentList"
+        },
+        "includedAgentIds": {
+          "$ref": "#/definitions/AgentList"
+        }
+      },
+      "required": [
+        "mode",
+        "selectedAgentIds",
+        "discoveredAgentIds",
+        "includedAgentIds"
+      ],
+      "additionalProperties": false
+    },
+    "coverage": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "$ref": "#/definitions/CoverageStatus"
+        },
+        "firstRecordAt": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Instant"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lastRecordAt": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Instant"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tokenCoverage": {
+          "$ref": "#/definitions/TokenCoverage"
+        },
+        "timePrecision": {
+          "$ref": "#/definitions/TimePrecision"
+        },
+        "omittedRecords": {
+          "$ref": "#/definitions/NullableCount"
+        },
+        "agents": {
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AgentCoverage"
+          }
+        }
+      },
+      "required": [
+        "status",
+        "firstRecordAt",
+        "lastRecordAt",
+        "tokenCoverage",
+        "timePrecision",
+        "omittedRecords",
+        "agents"
+      ],
+      "additionalProperties": false
+    },
+    "summary": {
+      "type": "object",
+      "properties": {
+        "tokens": {
+          "$ref": "#/definitions/TokenMetrics"
+        },
+        "modelRequests": {
+          "$ref": "#/definitions/NullableCount"
+        },
+        "sessions": {
+          "$ref": "#/definitions/NullableCount"
+        },
+        "agentCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8
+        },
+        "modelCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 37
+        },
+        "activityEvents": {
+          "$ref": "#/definitions/Count"
+        }
+      },
+      "required": [
+        "tokens",
+        "modelRequests",
+        "sessions",
+        "agentCount",
+        "modelCount",
+        "activityEvents"
+      ],
+      "additionalProperties": false
+    },
+    "agents": {
+      "maxItems": 8,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "agentId": {
+            "$ref": "#/definitions/AgentId"
+          },
+          "tokens": {
+            "$ref": "#/definitions/TokenMetrics"
+          },
+          "modelRequests": {
+            "$ref": "#/definitions/NullableCount"
+          },
+          "sessions": {
+            "$ref": "#/definitions/NullableCount"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "success",
+              "partial"
+            ]
+          }
+        },
+        "required": [
+          "agentId",
+          "tokens",
+          "modelRequests",
+          "sessions",
+          "status"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "models": {
+      "maxItems": 296,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "agentId": {
+            "$ref": "#/definitions/AgentId"
+          },
+          "modelId": {
+            "type": "string",
+            "enum": [
+              "gpt-5",
+              "gpt-5-mini",
+              "gpt-5-codex",
+              "gpt-5.1",
+              "gpt-5.1-codex",
+              "gpt-5.1-codex-max",
+              "gpt-5.1-codex-mini",
+              "gpt-5.2",
+              "gpt-5.2-codex",
+              "gpt-5.3-codex",
+              "gpt-5.3-codex-spark",
+              "gpt-5.4",
+              "gpt-5.4-mini",
+              "gpt-5.5",
+              "gpt-5.6-sol",
+              "gpt-5.6-terra",
+              "gpt-6-astra",
+              "gpt-6-sol",
+              "gpt-6-luna",
+              "gpt-6.1-sol",
+              "gpt-6.1-terra",
+              "gpt-6.2-sol",
+              "gpt-6.2-astra",
+              "gpt-6.3-astra",
+              "codex-auto-review",
+              "o3",
+              "o4-mini",
+              "claude-opus-4-5",
+              "claude-sonnet-4-5",
+              "claude-haiku-4-5",
+              "claude-opus-4-6",
+              "claude-sonnet-4-6",
+              "gemini-2.5-pro",
+              "gemini-2.5-flash",
+              "gemini-3-pro-preview",
+              "grok-4",
+              "grok-code-fast-1"
+            ]
+          },
+          "tokens": {
+            "$ref": "#/definitions/TokenMetrics"
+          },
+          "modelRequests": {
+            "$ref": "#/definitions/NullableCount"
+          }
+        },
+        "required": [
+          "agentId",
+          "modelId",
+          "tokens",
+          "modelRequests"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "daily": {
+      "maxItems": 366,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "$ref": "#/definitions/LocalDate"
+          },
+          "tokens": {
+            "$ref": "#/definitions/TokenMetrics"
+          },
+          "activityEvents": {
+            "$ref": "#/definitions/PositiveCount"
+          }
+        },
+        "required": [
+          "date",
+          "tokens",
+          "activityEvents"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "hourly": {
+      "maxItems": 24,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "hour": {
+            "$ref": "#/definitions/Hour"
+          },
+          "tokens": {
+            "$ref": "#/definitions/TokenMetrics"
+          },
+          "activityEvents": {
+            "$ref": "#/definitions/PositiveCount"
+          }
+        },
+        "required": [
+          "hour",
+          "tokens",
+          "activityEvents"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "activity": {
+      "type": "object",
+      "properties": {
+        "activeDays": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 366
+        },
+        "longestStreak": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 366
+        },
+        "peakDayTokens": {
+          "$ref": "#/definitions/NullableCount"
+        },
+        "peakDate": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/LocalDate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mostActiveHour": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Hour"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "activeDays",
+        "longestStreak",
+        "peakDayTokens",
+        "peakDate",
+        "mostActiveHour"
+      ],
+      "additionalProperties": false
+    },
+    "unattributed": {
+      "type": "object",
+      "properties": {
+        "models": {
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "agentId": {
+                "$ref": "#/definitions/AgentId"
+              },
+              "modelId": {
+                "type": "string",
+                "const": "unknown"
+              },
+              "tokens": {
+                "$ref": "#/definitions/TokenMetrics"
+              },
+              "modelRequests": {
+                "$ref": "#/definitions/NullableCount"
+              }
+            },
+            "required": [
+              "agentId",
+              "modelId",
+              "tokens",
+              "modelRequests"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "date": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/UnattributedTime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hour": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/UnattributedTime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "models",
+        "date",
+        "hour"
+      ],
+      "additionalProperties": false
+    },
+    "warnings": {
+      "maxItems": 9,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "PARTIAL_TOKEN_COVERAGE",
+              "UNKNOWN_MODEL",
+              "MISSING_TIMESTAMP",
+              "UNSUPPORTED_LOG_FORMAT",
+              "INCOMPLETE_SESSION",
+              "CROSS_YEAR_SESSION",
+              "PARSE_ERROR",
+              "UNVERIFIED_USAGE",
+              "UNRESOLVED_DUPLICATE"
+            ]
+          },
+          "count": {
+            "$ref": "#/definitions/PositiveCount"
+          }
+        },
+        "required": [
+          "code",
+          "count"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "metadata",
+    "selection",
+    "coverage",
+    "summary",
+    "agents",
+    "models",
+    "daily",
+    "hourly",
+    "activity",
+    "unattributed",
+    "warnings"
+  ],
+  "additionalProperties": false,
+  "definitions": {
+    "Instant": {
+      "type": "string",
+      "minLength": 24,
+      "maxLength": 24,
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+    },
+    "ReleaseVersion": {
+      "type": "string",
+      "maxLength": 14,
+      "pattern": "^(?:0|[1-9]\\d{0,3})(?:\\.(?:0|[1-9]\\d{0,3})){2}$"
+    },
+    "AgentList": {
+      "maxItems": 8,
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/AgentId"
+      }
+    },
+    "AgentId": {
+      "type": "string",
+      "enum": [
+        "codex",
+        "claude-code",
+        "antigravity-cli",
+        "antigravity-ide",
+        "grok-cli",
+        "cursor",
+        "gemini-cli",
+        "opencode"
+      ]
+    },
+    "CoverageStatus": {
+      "type": "string",
+      "enum": [
+        "success",
+        "partial",
+        "no_data",
+        "not_detected",
+        "unsupported",
+        "error"
+      ]
+    },
+    "TokenCoverage": {
+      "type": "object",
+      "properties": {
+        "totalTokens": {
+          "$ref": "#/definitions/Availability"
+        },
+        "inputTokens": {
+          "$ref": "#/definitions/Availability"
+        },
+        "outputTokens": {
+          "$ref": "#/definitions/Availability"
+        },
+        "cachedReadTokens": {
+          "$ref": "#/definitions/Availability"
+        },
+        "cacheCreationTokens": {
+          "$ref": "#/definitions/Availability"
+        },
+        "reasoningTokens": {
+          "$ref": "#/definitions/Availability"
+        }
+      },
+      "required": [
+        "totalTokens",
+        "inputTokens",
+        "outputTokens",
+        "cachedReadTokens",
+        "cacheCreationTokens",
+        "reasoningTokens"
+      ],
+      "additionalProperties": false
+    },
+    "Availability": {
+      "type": "string",
+      "enum": [
+        "complete",
+        "partial",
+        "none"
+      ]
+    },
+    "TimePrecision": {
+      "type": "string",
+      "enum": [
+        "event",
+        "day",
+        "session",
+        "unknown",
+        "mixed",
+        "none"
+      ]
+    },
+    "NullableCount": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Count"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "Count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "AgentCoverage": {
+      "type": "object",
+      "properties": {
+        "agentId": {
+          "$ref": "#/definitions/AgentId"
+        },
+        "adapterVersion": {
+          "$ref": "#/definitions/ReleaseVersion"
+        },
+        "sources": {
+          "maxItems": 11,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "codex_usage_record",
+                  "codex_token_count",
+                  "codex_threads",
+                  "claude_messages",
+                  "grok_acp",
+                  "grok_headless",
+                  "antigravity_cli_sqlite",
+                  "antigravity_ide_local",
+                  "cursor_local",
+                  "gemini_cli_local",
+                  "opencode_local"
+                ]
+              },
+              "firstRecordAt": {
+                "anyOf": [
+                  {
+                    "$ref": "#/definitions/Instant"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "lastRecordAt": {
+                "anyOf": [
+                  {
+                    "$ref": "#/definitions/Instant"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "firstRecordAt",
+              "lastRecordAt"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "status": {
+          "$ref": "#/definitions/CoverageStatus"
+        },
+        "firstRecordAt": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Instant"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lastRecordAt": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Instant"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tokenCoverage": {
+          "$ref": "#/definitions/TokenCoverage"
+        },
+        "timePrecision": {
+          "$ref": "#/definitions/TimePrecision"
+        },
+        "omittedRecords": {
+          "$ref": "#/definitions/NullableCount"
+        }
+      },
+      "required": [
+        "agentId",
+        "adapterVersion",
+        "sources",
+        "status",
+        "firstRecordAt",
+        "lastRecordAt",
+        "tokenCoverage",
+        "timePrecision",
+        "omittedRecords"
+      ],
+      "additionalProperties": false
+    },
+    "TokenMetrics": {
+      "type": "object",
+      "properties": {
+        "totalTokens": {
+          "$ref": "#/definitions/NullableCount"
+        },
+        "inputTokens": {
+          "$ref": "#/definitions/NullableCount"
+        },
+        "outputTokens": {
+          "$ref": "#/definitions/NullableCount"
+        },
+        "cachedReadTokens": {
+          "$ref": "#/definitions/NullableCount"
+        },
+        "cacheCreationTokens": {
+          "$ref": "#/definitions/NullableCount"
+        },
+        "reasoningTokens": {
+          "$ref": "#/definitions/NullableCount"
+        }
+      },
+      "required": [
+        "totalTokens",
+        "inputTokens",
+        "outputTokens",
+        "cachedReadTokens",
+        "cacheCreationTokens",
+        "reasoningTokens"
+      ],
+      "additionalProperties": false
+    },
+    "LocalDate": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 10,
+      "format": "date",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+    },
+    "PositiveCount": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "Hour": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 23
+    },
+    "UnattributedTime": {
+      "type": "object",
+      "properties": {
+        "tokens": {
+          "$ref": "#/definitions/TokenMetrics"
+        },
+        "activityEvents": {
+          "$ref": "#/definitions/Count"
+        }
+      },
+      "required": [
+        "tokens",
+        "activityEvents"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "title": "CodeToken Wrapped Report V1 (1.0.0)"
+}

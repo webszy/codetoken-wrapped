@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "codetoken-wrapped",
+  "compatibility_date": "2026-07-28",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "wrapped.codetoken.cloud", "custom_domain": true }
+  ],
+  "assets": {
+    "directory": "./dist/home",
+    "not_found_handling": "none"
+  }
+}

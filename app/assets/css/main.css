@@ -1,0 +1,128 @@
+@import "tailwindcss";
+@import "@nuxt/ui";
+
+/*
+  Semantic tokens own color and radius. Component surfaces use these variables
+  instead of hex values. --ui-radius 0.25rem keeps rounded-2xl at 16px.
+*/
+:root {
+  --ui-radius: 0.25rem;
+  --ui-container: 67.5rem;
+  --ui-primary: var(--ui-color-primary-600);
+}
+
+body {
+  margin: 0;
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  background: var(--ui-bg-muted);
+  color: var(--ui-text-highlighted);
+}
+
+a,
+button {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  cursor: pointer;
+}
+
+a:focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: 4px;
+}
+
+.ds-container {
+  width: min(var(--ui-container), calc(100% - 2.5rem));
+  margin-inline: auto;
+}
+
+.ds-main {
+  padding-block: 3.5rem;
+  min-height: 65vh;
+}
+
+/* :where keeps these at zero specificity so component utilities can override them. */
+:where(.ds-main) :where(h1) {
+  margin: 0 0 1.25rem;
+  color: var(--ui-text-highlighted);
+  font-size: clamp(2rem, 5vw, 3.5rem);
+  font-weight: 750;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+}
+
+:where(.ds-main) :where(h2) {
+  margin: 0 0 0.875rem;
+  color: var(--ui-text-highlighted);
+  font-size: 1.375rem;
+  font-weight: 650;
+}
+
+:where(.ds-main) :where(p) {
+  color: var(--ui-text-muted);
+  line-height: 1.7;
+}
+
+.ds-eyebrow {
+  margin: 0;
+  color: var(--ui-primary);
+  font-size: 0.8125rem;
+  font-weight: 650;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.ds-panel {
+  background: var(--ui-bg);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-2xl);
+  padding: 1.75rem;
+}
+
+.ds-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 1.25rem;
+  margin-block: 1.75rem;
+}
+
+.ds-price {
+  margin-block: 1rem;
+  color: var(--ui-text-highlighted);
+  font-size: 2.25rem;
+  font-weight: 700;
+}
+
+.ds-auth {
+  max-width: 27.5rem;
+  margin: 1.5rem auto;
+}
+
+.ds-notice {
+  padding: 1rem;
+  border-radius: var(--radius-lg);
+  background: var(--ui-color-primary-50);
+  color: var(--ui-text);
+}
+
+.ds-error {
+  color: var(--ui-color-error-700);
+}
+
+.ds-table {
+  overflow-x: auto;
+}
+
+.ds-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.ds-table th,
+.ds-table td {
+  padding: 0.875rem 0.625rem;
+  text-align: left;
+  border-bottom: 1px solid var(--ui-border);
+}
