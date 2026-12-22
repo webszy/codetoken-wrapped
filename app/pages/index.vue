@@ -147,13 +147,9 @@ onBeforeUnmount(() => {
             class="featured-report"
             data-reveal
           >
-            <svg class="report-chart size-[18px] shrink-0 fill-current" viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="4" y="14" width="2.5" height="8" rx="1.25" />
-              <rect x="11" y="8" width="2.5" height="14" rx="1.25" />
-              <rect x="18" y="2" width="2.5" height="20" rx="1.25" />
-            </svg>
+            <UIcon name="i-lucide-sparkles" class="size-[18px] shrink-0 text-secondary-300" aria-hidden="true" />
             View CodeToken's {{ reportYear }} Wrapped
-            <UIcon name="i-lucide-arrow-up-right" class="size-3.5 shrink-0" aria-hidden="true" />
+            <UIcon name="i-lucide-arrow-up-right" class="report-arrow size-4 shrink-0" aria-hidden="true" />
           </a>
         </div>
       </MarketingHero>
@@ -216,7 +212,7 @@ onBeforeUnmount(() => {
   z-index: 10;
   flex-direction: column;
   align-items: center;
-  padding: 0 24px;
+  padding: 0 clamp(12px, 4vw, 24px);
   display: flex;
   position: relative;
 }
@@ -234,7 +230,7 @@ onBeforeUnmount(() => {
 }
 
 .aster-content::after {
-  min-height: calc(var(--dock-space, 8px) + var(--report-space, 0px));
+  min-height: var(--dock-space, 8px);
 }
 
 /* Reserve the dock's row whenever it sits over the bottom of the hero. */
@@ -250,7 +246,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: center;
   width: 100%;
-  padding-top: clamp(16px, 12svh - 64px, 40px);
+  padding-top: clamp(18px, 8svh - 28px, 40px);
 }
 
 .prompt-actions :deep(.prompt-wrapper) {
@@ -260,46 +256,40 @@ onBeforeUnmount(() => {
 .featured-report {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 24px;
-  /* Use the space below the hint without changing the centered group's height. */
-  margin-block: 24px -48px;
-  font-size: clamp(11px, 3.5vw, 14px);
+  justify-content: center;
+  gap: .5rem;
+  margin-top: clamp(1rem, 6svh - 1rem, 2.5rem);
+  min-height: 44px;
+  padding: .625rem clamp(.75rem, 3vw, 1.25rem);
+  border: 1px solid color-mix(in srgb, var(--ui-color-secondary-300) 30%, transparent);
+  border-radius: var(--radius-full, 9999px);
+  background: color-mix(in srgb, var(--ui-color-secondary-500) 12%, transparent);
+  backdrop-filter: blur(12px);
+  color: var(--ui-color-secondary-100);
+  font-size: clamp(.625rem, 2.8vw, .8125rem);
+  font-weight: 500;
   text-align: center;
   text-wrap: balance;
-  color: var(--ui-color-secondary-200);
-  text-shadow: 0 1px 5px #040611;
 }
 
 .featured-report:is(:hover, :focus-visible) {
-  color: white;
+  border-color: var(--ui-color-secondary-300);
+  background: color-mix(in srgb, var(--ui-color-secondary-500) 24%, transparent);
   outline-color: currentColor;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .report-chart rect {
-    transform-box: fill-box;
-    transform-origin: bottom;
-    animation: report-bar 2.4s ease-in-out infinite both;
+  .featured-report {
+    transition: background-color .2s, border-color .2s;
   }
 
-  .report-chart rect:nth-child(2) {
-    animation-delay: 120ms;
+  .report-arrow {
+    transition: transform .2s;
   }
 
-  .report-chart rect:nth-child(3) {
-    animation-delay: 240ms;
+  .featured-report:is(:hover, :focus-visible) .report-arrow {
+    transform: translate(2px, -2px);
   }
-}
-
-@keyframes report-bar {
-  0%, 100% { transform: scaleY(0); }
-  36%, 78% { transform: scaleY(1); }
-}
-
-/* The optional report link has a negative bottom margin to keep the hero centered. */
-.aster-content:has(.featured-report) {
-  --report-space: 48px;
 }
 
 .agent-selector {
@@ -331,7 +321,7 @@ onBeforeUnmount(() => {
   letter-spacing: 0;
   word-spacing: .05em;
   perspective: 800px;
-  max-width: 100%;
+  max-width: calc(100vw - 48px);
   transform-style: preserve-3d;
   transform-origin: 50%;
   will-change: transform;
@@ -414,17 +404,32 @@ onBeforeUnmount(() => {
   color: #ffffffc9;
   text-shadow: 0 1px 5px #040611, 0 0 12px #040611;
   max-width: 28rem;
-  margin: 28px 0 0;
+  margin: clamp(12px, 4svh - 8px, 28px) 0 0;
   font-size: 13px;
   font-weight: 400;
   line-height: 1.7;
 }
 
-@media (max-height: 540px) {
+@media (max-height: 620px) {
   .prompt-actions :deep(.prompt-wrapper) {
     margin-top: 12px;
   }
 
+  .prompt-actions {
+    padding-top: 14px;
+  }
+
+  .aster-summary {
+    margin-top: 10px;
+    font-size: 12px;
+  }
+
+  .featured-report {
+    margin-top: 12px;
+  }
+}
+
+@media (max-height: 540px) {
   .agent-selector {
     padding: 2px;
   }
@@ -437,10 +442,6 @@ onBeforeUnmount(() => {
   .aster-title {
     font-size: clamp(1.3rem, 5.4vw, 48px);
     line-height: .95;
-  }
-
-  .aster-summary {
-    margin-top: 16px;
   }
 }
 

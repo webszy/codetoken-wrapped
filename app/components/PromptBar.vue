@@ -1,7 +1,11 @@
 <script setup lang="ts">
+import { skillPath } from '~/constants/prompt'
 import { promptPrivacy } from '~/constants/prompt-privacy'
 
 const props = defineProps<{ prompt: string }>()
+const skillSource = `https://wrapped.codetoken.cloud${skillPath}`
+const expanded = ref(false)
+const firstLine = computed(() => props.prompt.split('\n', 1)[0])
 const content = useTemplateRef('content')
 const state = ref<'idle' | 'copying' | 'success' | 'error'>('idle')
 const privacyOpen = ref(false)
@@ -24,6 +28,11 @@ function resetPrompt() {
   clearTimeout(resetTimer)
   state.value = 'idle'
   if (content.value) content.value.scrollTop = 0
+}
+
+function togglePrompt() {
+  expanded.value = !expanded.value
+  if (expanded.value && content.value) content.value.scrollTop = 0
 }
 
 function scrollToEnd(element: HTMLElement, signal: AbortSignal) {
@@ -74,7 +83,7 @@ async function copyPrompt() {
     const clipboard = navigator.clipboard
     const canDefer = typeof ClipboardItem !== 'undefined' && typeof clipboard?.write === 'function'
     const atEnd = element.scrollHeight - element.clientHeight - element.scrollTop <= 1
-    if (canDefer && !atEnd && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (expanded.value && canDefer && !atEnd && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       // Start the clipboard request during the click. WebKit needs that activation.
       // Rejecting the pending data on an Agent change leaves the clipboard untouched.
       const data = scrollToEnd(element, copy.signal).then(() => {
@@ -86,7 +95,7 @@ async function copyPrompt() {
       await Promise.all([data, write()])
     } else {
       // Keep writeText in the same gesture on browsers without deferred clipboard items.
-      element.scrollTop = element.scrollHeight
+      if (expanded.value) element.scrollTop = element.scrollHeight
       await clipboard.writeText(props.prompt)
     }
     if (copy.signal.aborted) return
@@ -113,106 +122,144 @@ onBeforeUnmount(resetPrompt)
       <div class="prompt-glow" aria-hidden="true" />
       <div
         class="prompt-pill"
+        :class="{ expanded }"
         :data-sheen="sheen ? 'on' : 'off'"
         @mousemove="moveSheen"
         @mouseleave="sheen = false"
       >
         <div class="prompt-rim" aria-hidden="true" />
         <div class="prompt-sheen" aria-hidden="true" />
+        <span v-if="!expanded" class="prompt-preview">{{ firstLine }}</span>
+        <span v-else class="prompt-heading" aria-hidden="true">Full prompt</span>
+        <UButton
+          type="button"
+          variant="ghost"
+          color="neutral"
+          class="prompt-toggle rounded-full text-secondary-200 hover:bg-neutral-50/10 hover:text-neutral-50 focus-visible:outline-secondary-200"
+          :icon="expanded ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+          :label="expanded ? 'Collapse' : 'Expand'"
+          :aria-expanded="expanded"
+          aria-controls="wrapped-prompt"
+          @click="togglePrompt"
+        />
         <div
           id="wrapped-prompt"
           ref="content"
+          :inert="!expanded"
           class="prompt-text"
           role="region"
           aria-label="Full prompt"
           tabindex="0"
         >{{ prompt }}</div>
-        <UModal
-          :open="privacyOpen"
-          scrollable
-          description="CodeToken Wrapped collects and analyzes your AI coding history locally on your device. This includes parsing, cleaning, and aggregating usage data."
-          :ui="{
-            overlay: 'z-50 overscroll-contain bg-neutral-950/60 backdrop-blur-sm motion-reduce:animate-none!',
-            content: 'max-w-[30rem] divide-y-0 rounded-3xl bg-neutral-950/85 bg-linear-to-b from-secondary-200/10 to-transparent ring-neutral-50/15 shadow-2xl backdrop-blur-2xl motion-reduce:animate-none!',
-            header: 'p-5 pb-0 max-[360px]:p-4 max-[360px]:pb-0 sm:p-7 sm:pb-0',
-            title: 'text-neutral-50 font-medium',
-            description: 'mt-2 text-sm text-neutral-300 min-[360px]:text-[0.9375rem] min-[360px]:leading-relaxed',
-            close: 'top-3 end-3 size-10 justify-center rounded-full text-neutral-400 hover:bg-neutral-50/10 hover:text-neutral-50 focus-visible:outline-secondary-200',
-            body: 'space-y-5 p-5 text-sm text-neutral-300 max-[360px]:space-y-4 max-[360px]:p-4 min-[360px]:text-[0.9375rem] min-[360px]:leading-relaxed sm:px-7 sm:py-6',
-            footer: 'flex-col-reverse items-stretch gap-2 px-5 pt-0 pb-5 max-[360px]:px-4 max-[360px]:pb-4 min-[440px]:flex-row min-[440px]:gap-3 sm:px-7 sm:pb-7',
-          }"
-          @update:open="setPrivacyOpen"
-        >
-          <UButton
-            type="button"
-            class="copy-button"
-            :aria-disabled="state === 'copying'"
-            :aria-label="state === 'success' ? 'Copied prompt' : 'Copy prompt'"
-            :aria-busy="state === 'copying'"
-          >
-            <Transition name="copy-icon">
-              <UIcon
-                :key="state === 'success' ? 'check' : 'copy'"
-                :name="state === 'success' ? 'i-lucide-check' : 'i-lucide-copy'"
-                class="size-[18px]"
-                aria-hidden="true"
-              />
-            </Transition>
-            <span class="copy-label">{{ state === 'success' ? 'Copied' : 'Copy' }}</span>
-          </UButton>
-
-          <template #title>
-            <span class="privacy-shield" aria-hidden="true">
-              <UIcon name="i-lucide-shield-check" class="size-7" />
-            </span>
-            <span class="privacy-title">Your data stays yours.</span>
-          </template>
-          <template #body>
-            <section>
-              <h3 class="font-semibold text-neutral-50">What stays on your device:</h3>
-              <ul class="mt-2.5 space-y-2">
-                <li v-for="item in promptPrivacy.localItems" :key="item.label" class="flex gap-3">
-                  <UIcon :name="item.icon" class="mt-0.5 size-[18px] shrink-0 text-secondary-200" aria-hidden="true" />
-                  {{ item.label }}
-                </li>
-              </ul>
-            </section>
-            <section class="border-t border-neutral-50/10 pt-5">
-              <h3 class="font-semibold text-neutral-50">What gets uploaded:</h3>
-              <p v-for="paragraph in promptPrivacy.uploadNotice" :key="paragraph" class="mt-1">
-                {{ paragraph }}
-              </p>
-            </section>
-          </template>
-          <template #footer="{ close }">
-            <UButton
-              type="button"
-              color="neutral"
-              variant="ghost"
-              class="min-h-11 justify-center rounded-full px-5 text-neutral-200 hover:bg-neutral-50/10 focus-visible:outline-secondary-200 min-[440px]:flex-1"
-              @click="close"
-            >
-              Cancel
-            </UButton>
-            <UButton
-              type="button"
-              color="neutral"
-              icon="i-lucide-copy"
-              class="min-h-11 grow justify-center rounded-full bg-neutral-50 px-2.5 font-semibold text-neutral-950 hover:bg-secondary-100 active:bg-secondary-200 focus-visible:outline-secondary-200 focus-visible:outline-offset-3 sm:px-4"
-              @click="confirmCopy"
-            >
-              I understand &amp; Copy Prompt
-            </UButton>
-          </template>
-        </UModal>
       </div>
     </div>
-    <div class="prompt-hint" data-reveal>
-      <span v-if="state !== 'error'">Copy the prompt and paste it into your coding agent.</span>
-      <span role="status" aria-atomic="true">
-        <span v-if="state === 'success'" class="sr-only">Prompt copied.</span>
-        <span v-if="state === 'error'" class="copy-error">Copy failed. Select the prompt above and copy it manually.</span>
-      </span>
+    <div class="prompt-controls" data-reveal>
+      <UButton
+        :to="skillSource"
+        target="_blank"
+        rel="noopener noreferrer"
+        color="neutral"
+        variant="ghost"
+        icon="i-lucide-file-code-2"
+        class="source-button justify-center rounded-full text-neutral-200 hover:bg-neutral-50/10 hover:text-neutral-50 focus-visible:outline-secondary-200"
+      >
+        View Skill Source
+      </UButton>
+      <UModal
+        :open="privacyOpen"
+        scrollable
+        description="CodeToken Wrapped collects and analyzes your AI coding history locally on your device. This includes parsing, cleaning, and aggregating usage data."
+        :ui="{
+          overlay: 'z-50 overscroll-contain bg-neutral-950/60 backdrop-blur-sm motion-reduce:animate-none!',
+          content: 'max-w-[30rem] divide-y-0 rounded-3xl bg-neutral-950/85 bg-linear-to-b from-secondary-200/10 to-transparent ring-neutral-50/15 shadow-2xl backdrop-blur-2xl motion-reduce:animate-none!',
+          header: 'p-5 pb-0 max-[360px]:p-4 max-[360px]:pb-0 sm:p-7 sm:pb-0',
+          title: 'text-neutral-50 font-medium',
+          description: 'mt-2 text-sm text-neutral-300 min-[360px]:text-[0.9375rem] min-[360px]:leading-relaxed',
+          close: 'top-3 end-3 size-10 justify-center rounded-full text-neutral-400 hover:bg-neutral-50/10 hover:text-neutral-50 focus-visible:outline-secondary-200',
+          body: 'space-y-5 p-5 text-sm text-neutral-300 max-[360px]:space-y-4 max-[360px]:p-4 min-[360px]:text-[0.9375rem] min-[360px]:leading-relaxed sm:px-7 sm:py-6',
+          footer: 'flex-col-reverse items-stretch gap-2 px-5 pt-0 pb-5 max-[360px]:px-4 max-[360px]:pb-4 min-[440px]:flex-row min-[440px]:gap-3 sm:px-7 sm:pb-7',
+        }"
+        @update:open="setPrivacyOpen"
+      >
+        <UButton
+          type="button"
+          class="copy-button"
+          :aria-disabled="state === 'copying'"
+          :aria-busy="state === 'copying'"
+        >
+          <Transition name="copy-icon">
+            <UIcon
+              :key="state === 'success' ? 'check' : 'copy'"
+              :name="state === 'success' ? 'i-lucide-check' : 'i-lucide-copy'"
+              class="size-[18px]"
+              aria-hidden="true"
+            />
+          </Transition>
+          <span class="copy-label">{{ state === 'success' ? 'Copied' : 'Copy Prompt' }}</span>
+        </UButton>
+
+        <template #title>
+          <span class="privacy-shield" aria-hidden="true">
+            <UIcon name="i-lucide-shield-check" class="size-7" />
+          </span>
+          <span class="privacy-title">Your data stays yours.</span>
+        </template>
+        <template #body>
+          <section>
+            <h3 class="font-semibold text-neutral-50">What stays on your device:</h3>
+            <ul class="mt-2.5 space-y-2">
+              <li v-for="item in promptPrivacy.localItems" :key="item.label" class="flex gap-3">
+                <UIcon :name="item.icon" class="mt-0.5 size-[18px] shrink-0 text-secondary-200" aria-hidden="true" />
+                {{ item.label }}
+              </li>
+            </ul>
+          </section>
+          <section class="border-t border-neutral-50/10 pt-5">
+            <h3 class="font-semibold text-neutral-50">What gets uploaded:</h3>
+            <p v-for="paragraph in promptPrivacy.uploadNotice" :key="paragraph" class="mt-1">
+              {{ paragraph }}
+            </p>
+          </section>
+        </template>
+        <template #footer="{ close }">
+          <UButton
+            type="button"
+            color="neutral"
+            variant="ghost"
+            class="min-h-11 justify-center rounded-full px-5 text-neutral-200 hover:bg-neutral-50/10 focus-visible:outline-secondary-200 min-[440px]:flex-1"
+            @click="close"
+          >
+            Cancel
+          </UButton>
+          <UButton
+            type="button"
+            color="neutral"
+            icon="i-lucide-copy"
+            class="min-h-11 grow justify-center rounded-full bg-neutral-50 px-2.5 font-semibold text-neutral-950 hover:bg-secondary-100 active:bg-secondary-200 focus-visible:outline-secondary-200 focus-visible:outline-offset-3 sm:px-4"
+            @click="confirmCopy"
+          >
+            I understand &amp; Copy Prompt
+          </UButton>
+        </template>
+      </UModal>
+    </div>
+    <div role="status" aria-atomic="true">
+      <span v-if="state === 'success'" class="sr-only">Prompt copied.</span>
+      <UiAsyncState :status="state === 'error' ? 'error' : 'ready'">
+        <template #error>
+          <p class="mt-3 text-center font-sans text-sm text-error-200">
+            Copy failed. {{ expanded ? 'Select' : 'Expand and select' }} the prompt above to copy it manually.
+          </p>
+        </template>
+      </UiAsyncState>
+    </div>
+    <div class="prompt-privacy" data-reveal>
+      <p class="flex items-center justify-center gap-1.5">
+        <UIcon name="i-lucide-lock-keyhole" class="size-3.5 shrink-0" aria-hidden="true" />
+        Your data stays on your device.
+      </p>
+      <!-- /privacy is still an unpublished placeholder and is absent from the static site. -->
+      <span class="text-neutral-400" title="This policy has not been published yet.">Privacy Policy</span>
     </div>
   </div>
 </template>
@@ -221,12 +268,10 @@ onBeforeUnmount(resetPrompt)
 .prompt-wrapper {
   width: 100%;
   min-width: 0;
-  max-width: 50rem;
+  max-width: 44rem;
 }
 
 .prompt-bar {
-  --copy-width: 6rem;
-  --panel-inset: 1.25rem;
   border-radius: var(--radius-3xl, calc(var(--ui-radius) * 6));
   position: relative;
 }
@@ -248,13 +293,16 @@ onBeforeUnmount(resetPrompt)
 }
 
 .prompt-pill {
-  height: clamp(15rem, 30svh, 17rem);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: .75rem;
+  align-items: start;
   -webkit-backdrop-filter: blur(16px) saturate(140%);
   backdrop-filter: blur(16px) saturate(140%);
   background: linear-gradient(#12162480 0%, #06080eb8 100%);
   border: 1px solid #ffffff2e;
   border-radius: inherit;
-  padding: var(--panel-inset) .625rem var(--panel-inset) 1.625rem;
+  padding: .625rem .875rem .625rem 1.5rem;
   transition: border-color .7s, box-shadow .7s, background .7s;
   position: relative;
   overflow: hidden;
@@ -294,15 +342,51 @@ onBeforeUnmount(resetPrompt)
   box-shadow: inset 0 1px #ffffff52, inset 0 -1px #ffffff0f, inset 0 -10px 28px #0000004d, 0 0 0 4px #a0e6c81a, 0 20px 56px #0000007a;
 }
 
+.prompt-toggle {
+  grid-area: 1 / 2;
+  min-height: 2.75rem;
+  padding-inline: .75rem;
+  font-size: .75rem;
+}
+
+.prompt-heading {
+  display: none;
+}
+
+.prompt-preview,
 .prompt-text {
+  grid-area: 1 / 1;
   position: relative;
-  height: 100%;
-  padding-right: calc(var(--copy-width) + 1.75rem);
-  padding-bottom: 1rem;
-  mask-image: linear-gradient(black calc(100% - 1rem), transparent);
-  font: 400 1rem/1.58 var(--font-sans, system-ui, sans-serif);
+  margin-block: .625rem;
+  font: 400 1rem/1.5 var(--font-sans, system-ui, sans-serif);
   text-align: left;
-  color: var(--ui-color-neutral-100, white);
+  color: var(--ui-color-neutral-100);
+}
+
+.prompt-preview {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Let the scrolled text fade out before restoring the first line in the same row. */
+@media (width > 640px) and (prefers-reduced-motion: no-preference) {
+  .prompt-preview {
+    transition: opacity .16s .16s;
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}
+
+.prompt-text {
+  height: 1lh;
+  padding-right: .75rem;
+  visibility: hidden;
+  opacity: 0;
+  transition: height .32s ease, margin-bottom .32s ease, opacity .16s, visibility .32s;
+  mask-image: linear-gradient(black calc(100% - 1rem), transparent);
+  padding-bottom: 1rem;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   overflow-y: auto;
@@ -313,6 +397,12 @@ onBeforeUnmount(resetPrompt)
   cursor: text;
   -webkit-user-select: text;
   user-select: text;
+}
+
+.expanded .prompt-text {
+  height: clamp(12rem, 32svh, 19rem);
+  visibility: visible;
+  opacity: 1;
 }
 
 .prompt-text::-webkit-scrollbar {
@@ -337,23 +427,32 @@ onBeforeUnmount(resetPrompt)
   border-radius: var(--ui-radius);
 }
 
+.prompt-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: .75rem;
+  margin-top: 1.25rem;
+}
+
+.source-button,
 .copy-button {
-  position: absolute;
-  top: var(--panel-inset);
-  right: calc(var(--panel-inset) + .25rem);
-  z-index: 2;
+  min-height: 44px;
+  padding-inline: 1.125rem;
+  font-size: .75rem;
+}
+
+.copy-button {
+  min-width: 10.75rem;
   color: var(--ui-color-neutral-950);
   cursor: pointer;
-  background: white;
+  background: var(--ui-color-neutral-50);
   border: 0;
   border-radius: var(--radius-full, 9999px);
   justify-content: center;
   align-items: center;
-  width: var(--copy-width);
-  height: 44px;
   gap: 6px;
-  padding: 0;
-  font-size: 12px;
   font-weight: 500;
   transition: transform .3s, background-color .3s, box-shadow .3s;
   display: grid;
@@ -414,65 +513,92 @@ onBeforeUnmount(resetPrompt)
   letter-spacing: -.035em;
 }
 
-.prompt-hint {
-  position: relative;
-  margin-top: 16px;
+.prompt-privacy {
+  margin-top: 1rem;
   text-align: center;
-  text-wrap: balance;
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 1.6;
-  letter-spacing: .01em;
-  color: rgb(255 255 255 / 78%);
-  text-shadow: 0 1px 3px #040611, 0 0 8px #040611;
+  font: 400 .875rem/1.6 var(--font-sans, system-ui, sans-serif);
+  color: var(--ui-color-neutral-300);
+  text-shadow: 0 1px 4px var(--ui-color-neutral-950);
 }
 
-/* Keep the hint legible as bright areas of the video pass behind it. */
-.prompt-hint::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: -12px -16px;
-  background: radial-gradient(ellipse, #040611b3 15%, transparent 73%);
-  pointer-events: none;
-}
-
-.copy-error {
-  color: var(--ui-color-error-200, white);
+.prompt-privacy span {
+  font-size: .8125rem;
 }
 
 @media (max-width: 640px) {
-  .prompt-bar {
-    --copy-width: 44px;
-    --panel-inset: .875rem;
-  }
-
   .prompt-pill {
-    height: clamp(11rem, 31svh, 16rem);
-    padding-inline: 1.125rem .5rem;
+    padding: .5rem .375rem .5rem 1rem;
+    column-gap: .375rem;
   }
 
+  .prompt-toggle {
+    padding-inline: .5rem;
+    gap: .25rem;
+    font: 500 .8125rem var(--font-sans, system-ui, sans-serif);
+  }
+
+  .prompt-preview,
   .prompt-text {
-    padding-right: calc(var(--copy-width) + 1.25rem);
     font-size: .9375rem;
   }
 
-  .copy-button {
-    grid-template-columns: auto;
+  .prompt-heading {
+    display: block;
+    align-self: center;
+    font-size: .75rem;
+    color: var(--ui-color-neutral-300);
   }
 
-  .copy-label {
-    display: none;
+  .prompt-text {
+    grid-area: 2 / 1 / auto / -1;
+    height: 0;
+    margin-block: 0;
+    padding-bottom: 0;
+    mask-image: none;
+  }
+
+  .expanded .prompt-text {
+    height: clamp(10rem, 29svh, 17rem);
+    margin-bottom: .5rem;
+  }
+
+  .prompt-controls {
+    gap: .5rem;
+    margin-top: 1rem;
+  }
+
+  .source-button,
+  .copy-button {
+    font: 600 .875rem var(--font-sans, system-ui, sans-serif);
+    min-width: 0;
+    padding-inline: .625rem;
+  }
+
+  .copy-button {
+    width: 8.75rem;
   }
 }
 
-@media (max-height: 540px) {
-  .prompt-pill {
-    height: clamp(9rem, 35svh, 12rem);
+@media (max-width: 359px) {
+  .source-button,
+  .copy-button {
+    font-size: .8125rem;
+    padding-inline: .375rem;
   }
 
-  .prompt-hint {
-    margin-top: 12px;
+  .copy-button {
+    width: 8rem;
+  }
+}
+
+@media (max-height: 620px) {
+  .prompt-pill {
+    padding-block: .375rem;
+  }
+
+  .prompt-controls,
+  .prompt-privacy {
+    margin-top: .625rem;
   }
 }
 
@@ -480,6 +606,7 @@ onBeforeUnmount(resetPrompt)
   .prompt-glow,
   .prompt-pill,
   .prompt-sheen,
+  .prompt-text,
   .copy-button,
   .copy-icon-enter-active,
   .copy-icon-leave-active {

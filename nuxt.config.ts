@@ -30,8 +30,13 @@ export default defineNuxtConfig({
   app: { head: { htmlAttrs: { lang: 'en' }, viewport: 'width=device-width, initial-scale=1' } },
   typescript: { strict: true, typeCheck: true },
   ui: { fonts: false, colorMode: false },
-  // Opening the privacy dialog should not trigger an icon request.
+  // Keep the homepage and privacy dialog icons available in the static build.
   icon: {
-    clientBundle: { icons: ['lucide:shield-check', 'lucide:messages-square', 'lucide:file-code-2', 'lucide:key-round'] },
+    clientBundle: {
+      icons: [
+        'lucide:lock-keyhole', 'lucide:sparkles',
+        'lucide:shield-check', 'lucide:messages-square', 'lucide:file-code-2', 'lucide:key-round',
+      ],
+    },
   },
 })
