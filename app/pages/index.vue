@@ -131,6 +131,7 @@ onBeforeUnmount(() => {
             indicator="hidden"
             aria-label="Choose which agent history to include"
             class="agent-selector"
+            data-reveal
             :ui="{
               fieldset: 'gap-0.5',
               item: 'grow rounded-full text-white/75 hover:text-white has-data-[state=checked]:bg-white has-data-[state=checked]:text-black has-[:focus-visible]:outline-2 outline-offset-2 outline-white',
