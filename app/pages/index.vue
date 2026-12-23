@@ -4,9 +4,15 @@ import { featuredReportUrl } from '~/constants/featured-report'
 import { createWrappedPrompt, reportYear } from '~/constants/prompt'
 import { rainAgents, type RainAgent } from '~/constants/rain-content'
 
-definePageMeta({ layout: 'wrapped' })
+definePageMeta({
+  layout: 'wrapped',
+  middleware(to, from) {
+    to.meta.returningFromReport = /^\/(report|r)\//.test(from.path)
+  },
+})
 
 const config = useRuntimeConfig()
+const returning = useRoute().meta.returningFromReport
 const brand = config.public.siteName
 const headline = 'Your Year in AI Coding.'
 const words = headline.split(' ')
@@ -85,7 +91,8 @@ function playIntro(root: HTMLElement) {
 onMounted(() => {
   const root = section.value
   if (!root || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-  playIntro(root)
+  if (returning) title.value?.classList.add('is-ready')
+  else playIntro(root)
   root.addEventListener('mousemove', trackPointer)
   root.addEventListener('mouseleave', resetPointer)
 })
@@ -100,7 +107,7 @@ onBeforeUnmount(() => {
 
 <template>
   <main>
-    <section ref="section" class="aster-section antialiased" :aria-label="brand">
+    <section ref="section" class="aster-section antialiased" :class="{ returning }" :aria-label="brand">
       <div class="aster-bg-gradient" aria-hidden="true" />
       <CyberpunkCodeRain class="aster-rain" :agent="selectedAgent" />
       <div class="aster-grain" aria-hidden="true" />
@@ -139,11 +146,12 @@ onBeforeUnmount(() => {
               label: 'cursor-pointer text-inherit whitespace-nowrap',
             }"
           />
-          <PromptBar :prompt="wrappedPrompt" />
+          <PromptBar v-model:agent="selectedAgent" :prompt="wrappedPrompt" />
           <a
             :href="featuredReportUrl"
             target="_blank"
-            rel="noopener noreferrer"
+            rel="noopener"
+            referrerpolicy="origin"
             class="featured-report"
             data-reveal
           >
@@ -166,7 +174,7 @@ onBeforeUnmount(() => {
   min-height: 100vh;
   min-height: 100dvh;
   font-family: var(--font-unbounded), system-ui, sans-serif;
-  background: #040611;
+  background: var(--ui-midnight);
   position: relative;
   overflow: hidden;
 }
@@ -174,25 +182,13 @@ onBeforeUnmount(() => {
 .aster-bg-gradient {
   z-index: 0;
   pointer-events: none;
-  background:
-    radial-gradient(ellipse 32% 76% at 9% 18%, #2536c743, transparent),
-    radial-gradient(ellipse 28% 63% at 92% 42%, #7723dc40, transparent),
-    radial-gradient(ellipse 48% 36% at 30% 109%, #6123b942, transparent),
-    radial-gradient(ellipse 48% 48% at 80% 108%, #243ecc40, transparent),
-    #080812;
+  background: var(--ui-code-sky);
   position: absolute;
   inset: 0;
 }
 
 .aster-rain {
   z-index: 1;
-  pointer-events: none;
-  width: 100%;
-  height: 100%;
-  position: absolute;
-  inset: 0;
-  mask-image: radial-gradient(ellipse 57% 55% at 50% min(43%, 380px),
-    #0001 20%, #0002 47%, #0006 69%, #000 94%);
 }
 
 .aster-grain {
@@ -459,10 +455,13 @@ onBeforeUnmount(() => {
 }
 
 @media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
-  .aster-title [data-letter] {
+  .returning {
+    animation: restore-home 280ms ease-out;
+  }
+  .aster-section:not(.returning) .aster-title [data-letter] {
     transform: rotateX(0deg);
   }
-  .aster-content :deep([data-reveal]) {
+  .aster-section:not(.returning) .aster-content :deep([data-reveal]) {
     opacity: 0;
   }
 
@@ -489,6 +488,10 @@ onBeforeUnmount(() => {
     --shift: -.13em;
     animation-delay: .35s;
   }
+}
+
+@keyframes restore-home {
+  from { opacity: 0; }
 }
 
 @keyframes title-split {

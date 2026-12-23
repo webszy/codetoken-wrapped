@@ -1,0 +1,142 @@
+import { sql } from 'drizzle-orm'
+import { check, foreignKey, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { products } from '../../letters/scope.ts'
+import type { RainAgent } from '../../../../app/constants/rain-content'
+
+export const agents = ['all', 'codex', 'claude', 'antigravity', 'grok'] as const satisfies readonly RainAgent[]
+export const taskStates = ['awaiting_upload', 'queued', 'processing', 'ready', 'failed', 'expired'] as const
+
+const timestamps = () => ({
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull(),
+})
+
+// Report availability is independent of subsequent attempts to refresh it.
+export const reports = sqliteTable('reports', {
+  id: text('id').primaryKey(),
+  clerkUserId: text('clerk_user_id').notNull(),
+  year: integer('year').notNull(),
+  status: text('status', { enum: ['draft', 'ready'] }).notNull().default('draft'),
+  isPublic: integer('is_public', { mode: 'boolean' }).notNull().default(false),
+  currentVersion: integer('current_version'),
+  shareId: text('share_id').notNull(),
+  ...timestamps(),
+}, t => [
+  uniqueIndex('reports_owner_year').on(t.clerkUserId, t.year),
+  uniqueIndex('reports_share').on(t.shareId),
+  uniqueIndex('reports_task_parent').on(t.id, t.clerkUserId, t.year),
+  check('reports_year', sql`${t.year} between 2000 and 2099`),
+  check('reports_status', sql`${t.status} in ('draft', 'ready')`),
+  check('reports_visibility', sql`${t.isPublic} = 0 or (${t.isPublic} = 1 and ${t.status} = 'ready')`),
+])
+
+export const tasks = sqliteTable('report_tasks', {
+  id: text('id').primaryKey(),
+  reportId: text('report_id').notNull(),
+  clerkUserId: text('clerk_user_id').notNull(),
+  year: integer('year').notNull(),
+  agent: text('agent', { enum: agents }).notNull(),
+  status: text('status', { enum: taskStates }).notNull().default('awaiting_upload'),
+  tokenHash: text('token_hash'),
+  recoveryMessageId: text('recovery_message_id'),
+  tokenVersion: integer('token_version').notNull().default(1),
+  expiresAt: integer('expires_at', { mode: 'timestamp' }).notNull(),
+  ...timestamps(),
+}, t => [
+  foreignKey({
+    columns: [t.reportId, t.clerkUserId, t.year],
+    foreignColumns: [reports.id, reports.clerkUserId, reports.year],
+  }),
+  uniqueIndex('tasks_active_source').on(t.clerkUserId, t.year, t.agent)
+    .where(sql`${t.status} in ('awaiting_upload', 'queued', 'processing')`),
+  index('tasks_report_created').on(t.reportId, t.createdAt),
+  index('tasks_reconcile').on(t.updatedAt)
+    .where(sql`${t.status} in ('queued','processing') and ${t.recoveryMessageId} is null`),
+  index('tasks_expiry').on(t.status, t.expiresAt),
+  check('tasks_agent', sql`${t.agent} in ('all', 'codex', 'claude', 'antigravity', 'grok')`),
+  check('tasks_status', sql`${t.status} in ('awaiting_upload', 'queued', 'processing', 'ready', 'failed', 'expired')`),
+  check('tasks_token', sql`(${t.status} = 'awaiting_upload' and ${t.tokenHash} is not null
+    and length(${t.tokenHash}) = 64 and ${t.tokenHash} not glob '*[^a-f0-9]*')
+    or (${t.status} <> 'awaiting_upload' and ${t.tokenHash} is null)`),
+  check('tasks_lifetime', sql`${t.tokenVersion} > 0 and ${t.expiresAt} > ${t.createdAt}`),
+])
+
+// Allocated in the task insert transaction, independently of submission IDs.
+export const intents = sqliteTable('report_intents', {
+  sequence: integer('sequence').primaryKey({ autoIncrement: true }),
+  taskId: text('task_id').notNull().unique().references(() => tasks.id),
+})
+
+// A reservation contains no report data until its queue delivery commits.
+export const submissions = sqliteTable('report_submissions', {
+  version: integer('version').primaryKey({ autoIncrement: true }),
+  taskId: text('task_id').notNull().unique().references(() => tasks.id),
+  messageId: text('message_id').notNull().unique(),
+  digest: text('digest').notNull(),
+  receiptVersion: integer('receipt_version').notNull().default(1),
+  receiptHash: text('receipt_hash').notNull(),
+  submittedAt: integer('submitted_at').notNull(),
+  dispatchUntil: integer('dispatch_until').notNull(),
+  reportJson: text('report_json'),
+}, t => [
+  check('submission_hashes', sql`length(${t.digest}) = 64 and length(${t.receiptHash}) = 64`),
+  check('submission_bytes', sql`${t.reportJson} is null or length(cast(${t.reportJson} as blob)) <= 110000`),
+])
+
+const letterStates = ['awaiting_letter', 'queued', 'processing', 'received', 'failed'] as const
+const letterScope = () => ({
+  reportId: text('report_id').notNull(),
+  year: integer('year').notNull(),
+  version: integer('version').notNull().references(() => submissions.version),
+  agent: text('agent', { enum: products }).notNull(),
+})
+
+// Each slot retains its receipt for idempotent retries. No prose in the task.
+export const letterTasks = sqliteTable('letter_tasks', {
+  id: text('id').primaryKey(),
+  ...letterScope(),
+  clerkUserId: text('clerk_user_id').notNull(),
+  status: text('status', { enum: letterStates }).notNull().default('awaiting_letter'),
+  tokenHash: text('token_hash').notNull(),
+  recoveryMessageId: text('recovery_message_id'),
+  tokenVersion: integer('token_version').notNull().default(1),
+  expiresAt: integer('expires_at').notNull(),
+  messageId: text('message_id').unique(),
+  digest: text('digest'),
+  submittedAt: integer('submitted_at'),
+  dispatchUntil: integer('dispatch_until'),
+  ...timestamps(),
+}, t => [
+  foreignKey({ columns: [t.reportId, t.clerkUserId, t.year], foreignColumns: [reports.id, reports.clerkUserId, reports.year] }),
+  index('letters_reconcile').on(t.updatedAt)
+    .where(sql`${t.status} in ('queued','processing') and ${t.recoveryMessageId} is null`),
+  uniqueIndex('letter_task_slot').on(t.reportId, t.version, t.agent),
+  uniqueIndex('letter_task_parent').on(t.id, t.reportId, t.year, t.version, t.agent),
+  check('letter_product', sql`${t.agent} in ('codex','claude','antigravity','grok')`),
+  check('letter_state', sql`${t.status} in ('awaiting_letter','queued','processing','received','failed')`),
+  check('letter_credential', sql`length(${t.tokenHash})=64 and ${t.tokenVersion}>0 and ${t.expiresAt}>${t.createdAt}`),
+  check('letter_dispatch', sql`(${t.status}='awaiting_letter' and ${t.messageId} is null and ${t.digest} is null
+    and ${t.submittedAt} is null and ${t.dispatchUntil} is null) or
+    (${t.messageId} is not null and ${t.digest} is not null and length(${t.digest})=64
+    and ${t.submittedAt} is not null and ${t.dispatchUntil} is not null)`),
+])
+
+export const letters = sqliteTable('report_letters', {
+  id: text('id').primaryKey(),
+  taskId: text('task_id').notNull(),
+  ...letterScope(),
+  retrospective: text('retrospective').notNull(),
+  outlook: text('outlook').notNull(),
+  language: text('language').notNull(),
+  status: text('status', { enum: ['received'] }).notNull().default('received'),
+  ...timestamps(),
+}, t => [
+  foreignKey({
+    columns: [t.taskId, t.reportId, t.year, t.version, t.agent],
+    foreignColumns: [letterTasks.id, letterTasks.reportId, letterTasks.year, letterTasks.version, letterTasks.agent],
+  }),
+  uniqueIndex('letter_slot').on(t.reportId, t.version, t.agent),
+  check('letter_received', sql`${t.status}='received'`),
+  check('letter_size', sql`length(${t.retrospective}) between 1 and 200 and length(${t.outlook}) between 1 and 200
+    and length(${t.language}) between 2 and 35`),
+])

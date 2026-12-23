@@ -8,23 +8,34 @@ import { findPromptChunk } from '../skill-assets.mjs'
 
 const source = new URL('./.output/public/', import.meta.url)
 const target = new URL('../../dist/home/', import.meta.url)
-const report = featuredReportUrl.slice(1)
-const config = JSON.parse(await readFile(new URL('../../wrangler.home.jsonc', import.meta.url), 'utf8'))
-const origin = 'https://' + config.routes[0].pattern
-const home = await readFile(new URL('index.html', source), 'utf8')
-const letter = await readFile(new URL(report + '/index.html', source), 'utf8')
-const chunk = await findPromptChunk([skillDigest, collectorDigest, skillVersion, collectorVersion, skillPath], source)
+const configUrl = new URL('../../wrangler.home.jsonc', import.meta.url)
+const config = JSON.parse(await readFile(configUrl, 'utf8'))
+const build = JSON.parse(await readFile(new URL('./.output/nitro.json', import.meta.url), 'utf8'))
+assert.equal(build.preset, 'cloudflare-module', 'Expected a Nitro Workers build')
+assert.equal(new URL(config.main, configUrl).href, new URL('./worker.ts', import.meta.url).href)
+assert.ok((await lstat(new URL('./.output/server/index.mjs', import.meta.url))).isFile())
+assert.deepEqual(config.queues.consumers, [{
+  queue: config.queues.producers[0].queue, max_batch_size: 10, max_concurrency: 2,
+  max_batch_timeout: 5, max_retries: 3, retry_delay: 30, dead_letter_queue: 'codetoken-wrapped-dead',
+}, {
+  queue: 'codetoken-wrapped-dead', max_batch_size: 5, max_concurrency: 1,
+  max_batch_timeout: 5, max_retries: 100, retry_delay: 1800,
+}])
+assert.deepEqual(config.triggers.crons, ['*/10 * * * *'])
+assert.ok((await lstat(new URL(config.main, configUrl))).isFile(), 'Missing Worker entry')
+assert.equal(new URL(config.assets.directory + '/', configUrl).href, target.href, 'Publish only the filtered assets')
+assert.equal(config.assets.binding, 'ASSETS')
 
-assert.ok(home.includes(`href="${featuredReportUrl}"`), 'Missing featured report link')
-assert.ok(letter.includes(origin + featuredReportUrl) && letter.includes('/report/envelope.webp'), 'Invalid report page')
-assert.ok([origin + skillPath, skillDigest, collectorDigest, chunk].every(value => home.includes(value)), 'Invalid homepage Prompt')
+assert.equal(config.name, 'codetoken-wrapped')
+assert.equal(config.keep_vars, true, 'Preserve dashboard bindings')
+assert.equal(config.routes[0].pattern, 'wrapped.codetoken.cloud')
+await findPromptChunk([skillDigest, collectorDigest, skillVersion, collectorVersion, skillPath], source)
 assert.deepEqual(await readFile(new URL('skill.md', source)), await readFile(new URL('../../public/skill.md', import.meta.url)))
 
-// Nuxt also emits error fallbacks and copies the standalone collectors. Only
-// publish the two pages, their assets and the verified self-contained Skill.
+// Asset-first routing must never skip Clerk or serve cached session state.
 const files = [
-  'index.html', '_payload.json', 'skill.md', 'codetoken-logo.svg',
-  `${report}/index.html`, `${report}/_payload.json`,
+  'skill.md', 'codetoken-logo.svg',
+  'login/envelope.webp', 'login/mont-regular.woff', 'login/mont-bold.woff', 'login/google.svg', 'login/github.svg',
   'report/envelope.webp', 'report/hand.webp', 'report/font-licenses.txt',
   'report/noto-serif.woff2', 'report/cormorant.woff2', 'report/cormorant-italic.woff2',
 ]
@@ -42,10 +53,24 @@ for (const [directory, pattern] of [
   }
 }
 
+let signInIncluded = false
+let accountIncluded = false
+let userButtonIncluded = false
+for (const path of files) {
+  const contents = await readFile(new URL(path, source))
+  if (/sk_(live|test)_|CLERK_SECRET_KEY/.test(contents.toString('latin1'))) {
+    throw new Error('Possible private Clerk configuration in ' + path)
+  }
+  if (path.endsWith('.js') && contents.includes('mountSignIn')) signInIncluded = true
+  if (path.endsWith('.js') && contents.includes('My Link')) accountIncluded = true
+  if (path.endsWith('.js') && contents.includes('mountUserButton')) userButtonIncluded = true
+}
+assert.ok(signInIncluded && accountIncluded && userButtonIncluded, 'Production build missing Clerk account controls')
+
 await rm(target, { recursive: true, force: true })
 for (const path of files) {
   const destination = new URL(path, target)
   await mkdir(new URL('.', destination), { recursive: true })
   await copyFile(new URL(path, source), destination)
 }
-console.log(`Prepared ${files.length} files for /, ${featuredReportUrl} and ${skillPath} in dist/home`)
+console.log(`Prepared ${config.main} and ${files.length} public files in dist/home for /, ${featuredReportUrl} and ${skillPath}`)

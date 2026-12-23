@@ -4,24 +4,27 @@ import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { collectorDigest, collectorVersion, skillDigest, skillVersion } from '../app/constants/collector-integrity.ts'
 import { featuredReportUrl } from '../app/constants/featured-report.ts'
-import { skillPath } from '../app/constants/prompt.ts'
+import { reportYear, skillPath } from '../app/constants/prompt.ts'
 import { builtPublic, findPromptChunk } from './skill-assets.mjs'
 
-const release = JSON.parse(await readFile(new URL('../wrangler.jsonc', import.meta.url), 'utf8'))
+const home = process.argv.includes('--home')
+const configUrl = new URL(home ? '../wrangler.home.jsonc' : '../wrangler.jsonc', import.meta.url)
+const release = JSON.parse(await readFile(configUrl, 'utf8'))
 const target = process.argv[2]
 if (target !== '--production' && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(target ?? '')) {
   throw new Error('Specify http://127.0.0.1:PORT or --production after deployment')
 }
-const origin = target === '--production' ? release.vars.APP_URL : target
-const staticSite = process.argv.includes('--home')
-const root = staticSite ? new URL('../dist/home/', import.meta.url) : builtPublic
+const production = home ? 'https://' + release.routes[0].pattern : release.vars.APP_URL
+const origin = target === '--production' ? production : target
+const root = home ? new URL(release.assets.directory + '/', configUrl) : builtPublic
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
 
-async function get(path) {
+async function get(path, expectedStatus = 200) {
   const response = await fetch(new URL(path, origin), {
     redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(30000),
+    headers: expectedStatus === 404 ? { accept: 'application/json' } : {},
   })
-  if (response.status !== 200) throw new Error(`HTTP ${response.status} for ${path}`)
+  if (response.status !== expectedStatus) throw new Error(`HTTP ${response.status} for ${path}, expected ${expectedStatus}`)
   return response
 }
 
@@ -43,12 +46,30 @@ if (sha256(skill) !== skillDigest || programs.length !== 1 || sha256(programs[0]
 }
 const path = await findPromptChunk([skillDigest, collectorDigest, skillVersion, collectorVersion, skillPath], root)
 const html = await (await get('/')).text()
-if (staticSite) {
+if (home) {
   if (!html.includes(`href="${featuredReportUrl}"`)) throw new Error('Missing homepage report link')
   const report = await (await get(featuredReportUrl)).text()
-  const expected = await readFile(new URL('.' + featuredReportUrl + '/index.html', root), 'utf8')
-  if (report !== expected) throw new Error('Served report differs from the static build')
+  if (!report.includes(origin + featuredReportUrl) || !report.includes('/report/envelope.webp')) {
+    throw new Error('Invalid public demo')
+  }
+  if (![origin + skillPath, skillDigest, collectorDigest].every(value => html.includes(value))) {
+    throw new Error('Invalid homepage Prompt')
+  }
+  for (const page of [html, report]) {
+    if (!page.includes('pk_live_') || /sk_(live|test)_|CLERK_SECRET_KEY|secretKey/i.test(page)) {
+      throw new Error('Invalid public Clerk configuration')
+    }
+  }
   console.log('Verified featured report', featuredReportUrl)
+  await checkAsset('/report/envelope.webp')
+  // An unpublished year must reach Nitro, without adding a public probe route.
+  const missing = await get(`/report/${reportYear - 1}`, 404)
+  if ((await missing.json()).statusCode !== 404) throw new Error('Expected a Nuxt runtime 404')
+  for (const path of ['/login', '/api/me', '/dev/design-system', '/collector/wrapped.mjs']) {
+    const response = await get(path, 404)
+    await response.body?.cancel()
+  }
+  console.log('Verified Nitro fallback and excluded routes')
 }
 const references = [...html.matchAll(/<(?:link|script)\b[^>]*?\b(?:src|href)=["']([^"']+)["']/gi)]
 if (!references.some(match => match[1] === path || match[1] === origin + path)) {

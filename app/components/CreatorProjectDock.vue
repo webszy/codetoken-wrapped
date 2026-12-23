@@ -152,7 +152,7 @@ watch(open, (expanded, _, onCleanup) => {
   left: 50%;
   translate: -50% 0;
   width: min(320px, 100vw - 32px);
-  max-height: min(380px, 100dvh - 112px);
+  max-height: calc(100dvh - 96px);
   overflow-y: auto;
   overscroll-behavior: contain;
   background: color-mix(in srgb, var(--ui-color-neutral-950) 84%, transparent);

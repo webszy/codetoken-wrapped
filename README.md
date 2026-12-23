@@ -17,11 +17,16 @@ pnpm collect:wrapped --agent codex --year 2026 --timezone Asia/Shanghai
 
 ## 公开 Skill 与发布验收
 
-当前线上版本使用 [静态版 Wrangler 配置](wrangler.home.jsonc)，发布[首页](https://wrapped.codetoken.cloud/)、[2026 年示例报告](https://wrapped.codetoken.cloud/report/2026)、[Skill](https://wrapped.codetoken.cloud/skill.md) 和所需资源。报告页使用内置演示数据。首页入口和预渲染路由共用 [featuredReportUrl](app/constants/featured-report.ts)。静态版不包含登录、支付、D1 或业务 API。
+线上 Worker `codetoken-wrapped` 使用[独立 Nuxt 配置](scripts/home/nuxt.config.ts)和 [wrangler.home.jsonc](wrangler.home.jsonc)。Nuxt 4.5.2 和 Nitro 2.13.4 以 `cloudflare-module` 构建服务端入口 `scripts/home/.output/server/index.mjs`。[首页](https://wrapped.codetoken.cloud/)和[示例报告](https://wrapped.codetoken.cloud/report/2026)由 Worker 按请求渲染，HTML 禁止缓存。报告使用内置演示数据，仅开放 [featuredReportUrl](app/constants/featured-report.ts) 指定的年份。
 
-- `pnpm build:home` 校验 Skill 和首页链接，生成 `dist/home`。用 `pnpm exec wrangler deploy --config wrangler.home.jsonc --dry-run` 检查发布包。
+[发布脚本](scripts/home/prepare.mjs)只把 [Skill](https://wrapped.codetoken.cloud/skill.md) 和所需资源复制到 `dist/home`。[Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/) 优先通过 CDN 分发匹配的文件，未命中的请求交给 Nitro。保留 `ASSETS` 绑定，Clerk 仅在生产构建中启用。Wrapped 的专用 D1 通过 `WRAPPED_DB` 绑定。仅发布[报告任务与凭证接口](docs/stage-06-2-report-tasks.md)，未发布独立采集脚本、支付、数据上传或 Queue。
+
+- `pnpm build:home` 校验 Skill、Prompt 摘要、登录组件、Worker 入口和静态目录。用 `pnpm exec wrangler deploy --config wrangler.home.jsonc --dry-run` 检查发布包。
+- 本地开发使用 `pnpm dev`。该模式不加载 Clerk，不需要密钥文件。生产包必须运行在配置了 Clerk 的 Worker 上。
 - `pnpm deploy:home` 重新构建并发布到 `wrapped.codetoken.cloud`。
-- 发布后运行 `pnpm check:skill:http --production --home`，对照本次发布产物核对报告入口、报告页和 Skill。此前的客户端实测范围见 [Stage 03.6 验收记录](docs/public-skill-acceptance.md)。
+- 在同一发布目录运行 `pnpm check:skill:http --production --home`，用本次产物核对报告、Skill 和前端脚本。脚本还会检查未发布年份的 Nitro 404 响应以及未开放的路径。此前的客户端实测范围见 [Stage 03.6 验收记录](docs/public-skill-acceptance.md)。
+
+在 Cloudflare Dashboard 的 `codetoken-wrapped` 生产设置中，使用“添加变量”设置运行时变量，勾选“密钥”可添加 Secret。使用“添加绑定”连接资源。已设置 [`keep_vars: true`](https://developers.cloudflare.com/workers/wrangler/configuration/#source-of-truth) 以便发布时保留控制台变量。以后添加资源绑定时，也要将绑定配置同步到 `wrangler.home.jsonc`。不要将密钥值写入仓库。
 
 完整应用另用 `pnpm deploy:check` 核对生成文件、Nuxt 构建产物和首页 Prompt 的版本与摘要，再运行 Wrangler 发布演练。使用 `pnpm check:skill:http http://127.0.0.1:18736` 核对该端口上正在运行的本地 Worker。完整应用的 `wrangler.jsonc` 仍配置了不同的 Worker，切换前请核对域名归属。
 
@@ -55,11 +60,17 @@ pnpm dev
 
 默认访问 `http://localhost:3000`。不填密钥也可查看首页、定价和法律页面，登录显示不可用，购买按钮禁用。默认 D1 使用占位 ID，仅用于本地模拟，不连接原项目数据库。仓库排除了环境文件和示例文件。需要配置本地服务时，可自行创建 `.env` 和 `.dev.vars`。
 
-`.env` 由 Nuxt 开发/构建脚本读取；`.dev.vars` 为 Wrangler 本地运行环境。不要把 `.env` 当作生产 Worker secrets，也不要提交这两个文件。Clerk 模块是否加载是在 Nuxt 启动/构建时确定的，所以配置后必须重启/重新构建。
+`.env` 由 Nuxt 开发/构建脚本读取；`.dev.vars` 为 Wrangler 本地运行环境。不要把 `.env` 当作生产 Worker secrets，也不要提交这两个文件。本地开发即使设置了密钥也不会启用 Clerk。
 
 ## Clerk
 
-在 `.env` 和 `.dev.vars` 填入你自己的 `NUXT_PUBLIC_CLERK_PUBLISHABLE_KEY`、`NUXT_CLERK_SECRET_KEY`。在 Clerk 核对生产站点 `https://wrapped.codetoken.cloud` 的允许域名和 OAuth 回调。登录后默认回到 `/`，定价页发起的登录返回 `/pricing`。
+Wrapped 的 `pnpm build:home` 不需要密钥。生产 Worker 的[认证中间件](scripts/home/server/auth.ts)按请求读取 `NUXT_PUBLIC_CLERK_PUBLISHABLE_KEY` 和 `NUXT_CLERK_SECRET_KEY`，兼容已有的 `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` 和 `CLERK_SECRET_KEY`。仅公钥进入公开配置。缺失或格式错误会返回 503。请勿在部署时覆盖现有绑定。
+
+Clerk Production 提供 GitHub 和 Google 两种登录方式，使用官方登录弹框。登录和退出返回首页，访客可以复制 Prompt 和查看 Demo。后续业务接口需读取 Clerk 中间件提供的 `event.context.auth({ acceptsToken: 'session_token' })`，仅在 `isAuthenticated` 为真且存在 `userId` 时接受身份。
+
+## SaaS 模板
+
+以下 D1 和支付说明仅适用于独立的 SaaS 模板，不属于 `deploy:home`。
 
 D1 用户通过受保护 API 中的 `ensureLocalUser` 按需同步；`/api/me` 返回基本资料和有效额度。保留原项目 Clerk 2.6.21 的 runtimeConfig 合并 patch，版本已固定，升级 SDK 时应重新检查该 patch。
 
@@ -135,7 +146,7 @@ pnpm exec wrangler secret put CREEM_API_KEY
 pnpm exec wrangler secret put CREEM_WEBHOOK_SECRET
 ```
 
-Clerk publishable key 是公开配置，也可作为 vars；secret key 和 Creem keys 必须保持服务端 secret。构建环境的 `.env`/CI 也需配置两个 Clerk keys，以启用 Clerk 模块。以上命令仅为操作说明，本次抽取未执行。
+Clerk publishable key 是公开配置，也可作为 vars；secret key 和 Creem keys 必须保持服务端 secret。模板的 `pnpm deploy` 另有环境检查，Wrapped 发布请使用上面的 `pnpm deploy:home`。以上命令仅为操作说明，本次抽取未执行。
 
 ```sh
 pnpm db:deploy

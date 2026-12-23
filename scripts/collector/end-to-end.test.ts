@@ -75,3 +75,25 @@ test('a selected source with no usable history never reports invented tokens', a
   assert.equal(p.status, 0)
   assert.equal(JSON.parse(p.stdout).summary.tokens.totalTokens, null)
 })
+
+test('P6: the embedded All collector keeps Codex and downgrades a contradictory Grok split', async (t) => {
+  const { home, file } = await fixture(t)
+  const skill = await readFile('public/skill.md', 'utf8')
+  await file('wrapped.mjs', skill.match(/^\x60{3}javascript\n([\s\S]*?\n)\x60{3}$/m)![1]!)
+  await file('.codex/sessions/rollout-a.jsonl', [meta('s'), detail('ok', { model: 'gpt-5' })])
+  await file('.grok/sessions/test/g/updates.jsonl', [{
+    timestamp: at, params: { sessionId: 'g', update: { sessionUpdate: 'turn_completed', prompt_id: 'q', model: 'grok-4',
+      usage: { totalTokens: 20, modelCalls: 1, modelUsage: {
+        'grok-4': { totalTokens: 10, modelCalls: 2 }, 'grok-code-fast-1': { totalTokens: 10 },
+      } } } },
+  }])
+  const p = spawnSync(process.execPath, ['wrapped.mjs', '--agent', 'all', '--home', home, '--timezone', 'UTC'],
+    { cwd: home, env: {}, encoding: 'utf8', timeout: 5000 })
+  assert.equal(p.status, 0, p.stderr)
+  const report = JSON.parse(p.stdout)
+  assert.ok(validateReport(report).ok)
+  assert.equal(report.summary.tokens.totalTokens, 140)
+  assert.equal(report.summary.modelRequests, 2)
+  assert.equal(report.models[0].tokens.totalTokens, 120)
+  assert.equal(report.unattributed.models[0].tokens.totalTokens, 20)
+})

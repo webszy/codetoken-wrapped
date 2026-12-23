@@ -5,6 +5,13 @@ import { columns, entries, readonlyDatabase, stat } from './files.ts'
 import { epoch, id, identity, LocalAdapter, rootFor } from './local.ts'
 import type { Collection, Options } from './local.ts'
 
+// Ephemeral evidence for cross-endpoint cleaning only. Neither response IDs
+// nor out-of-window observations may enter the report.
+export const antigravityEvidence = new WeakMap<Collection, {
+  corroborated: Set<string>
+  excluded: Set<string>
+}>()
+
 // Read only selected fields at fixed depths. Never decode conversation payloads.
 const maxBlob = 1024 * 1024
 function fields(bytes: unknown, wanted: number[]) {
@@ -104,6 +111,7 @@ function generation(data: unknown) {
 
 export class AntigravityAdapter extends LocalAdapter {
   readonly agentId: 'antigravity-cli' | 'antigravity-ide'
+  override readonly version = '1.0.1'
   constructor(agentId: 'antigravity-cli' | 'antigravity-ide', options: Options = {}) {
     super(options)
     this.agentId = agentId
@@ -128,7 +136,9 @@ export class AntigravityAdapter extends LocalAdapter {
   protected async scan(batch: Collection) {
     const source = this.agentId === 'antigravity-cli' ? 'antigravity_cli_sqlite' : 'antigravity_ide_local'
     const seen = new Map<string, ReturnType<typeof generation> & { session: string, at: string }>()
-    const conflicts = new Set<string>()
+    const corroborated = new Set<string>()
+    const excluded = new Set<string>()
+    antigravityEvidence.set(batch, { corroborated, excluded })
     for (const root of await this.roots()) {
       for (const file of await entries(root, batch)) {
         if (!file.isFile()) continue
@@ -150,17 +160,19 @@ export class AntigravityAdapter extends LocalAdapter {
                 const { response, tokens, at, model } = generation(row.data)
                 const key = 'r:' + response
                 const eventTime = at ?? (steps.has(key) ? steps.get(key) : steps.get('i:' + row.idx))
+                // An index fallback by itself cannot corroborate a disputed time.
+                if (at && steps.get(key) === at) corroborated.add(response)
                 if (!eventTime) {
                   batch.skip('MISSING_TIMESTAMP')
                   continue
                 }
                 const previous = seen.get(response)
                 if (!previous) seen.set(response, { session: file.name, at: eventTime, model, tokens, response })
-                else if (previous.at === eventTime && JSON.stringify(previous.tokens) === JSON.stringify(tokens)) {
+                else if (previous.session === file.name && previous.at === eventTime && JSON.stringify(previous.tokens) === JSON.stringify(tokens)) {
                   batch.duplicates++
                   if (previous.model !== model) previous.model = null
                 }
-                else conflicts.add(response)
+                else excluded.add(response)
               }
               catch { batch.skip('UNSUPPORTED_LOG_FORMAT') }
             }
@@ -170,7 +182,8 @@ export class AntigravityAdapter extends LocalAdapter {
       }
     }
     for (const { session, at, model, tokens, response } of seen.values()) {
-      if (conflicts.has(response)) batch.skip('UNRESOLVED_DUPLICATE')
+      if (excluded.has(response)) batch.skip('UNRESOLVED_DUPLICATE')
+      else if (at < batch.window.startAt || at >= batch.window.endAt) excluded.add(response)
       else batch.response(source, identity(this.agentId, session, { responseId: response }), at, model, tokens)
     }
   }

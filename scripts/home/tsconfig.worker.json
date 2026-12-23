@@ -1,0 +1,5 @@
+{
+  "extends": "../collector/tsconfig.json",
+  "compilerOptions": { "types": [], "lib": ["ESNext"] },
+  "include": ["worker.ts", "nitro.d.ts", "../../.wrangler/types/wrapped.d.ts"]
+}

@@ -1,0 +1,275 @@
+{
+  "version": "6",
+  "dialect": "sqlite",
+  "id": "76f22509-3cca-4209-a5de-e649b9051ae8",
+  "prevId": "00000000-0000-0000-0000-000000000000",
+  "tables": {
+    "reports": {
+      "name": "reports",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "clerk_user_id": {
+          "name": "clerk_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "year": {
+          "name": "year",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'draft'"
+        },
+        "is_public": {
+          "name": "is_public",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "share_id": {
+          "name": "share_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "reports_owner_year": {
+          "name": "reports_owner_year",
+          "columns": [
+            "clerk_user_id",
+            "year"
+          ],
+          "isUnique": true
+        },
+        "reports_share": {
+          "name": "reports_share",
+          "columns": [
+            "share_id"
+          ],
+          "isUnique": true
+        },
+        "reports_task_parent": {
+          "name": "reports_task_parent",
+          "columns": [
+            "id",
+            "clerk_user_id",
+            "year"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "reports_year": {
+          "name": "reports_year",
+          "value": "\"reports\".\"year\" between 2000 and 2099"
+        },
+        "reports_status": {
+          "name": "reports_status",
+          "value": "\"reports\".\"status\" in ('draft', 'ready')"
+        },
+        "reports_visibility": {
+          "name": "reports_visibility",
+          "value": "\"reports\".\"is_public\" = 0 or (\"reports\".\"is_public\" = 1 and \"reports\".\"status\" = 'ready')"
+        }
+      }
+    },
+    "report_tasks": {
+      "name": "report_tasks",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "report_id": {
+          "name": "report_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "clerk_user_id": {
+          "name": "clerk_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "year": {
+          "name": "year",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "agent": {
+          "name": "agent",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'awaiting_upload'"
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "token_version": {
+          "name": "token_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 1
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "tasks_active_source": {
+          "name": "tasks_active_source",
+          "columns": [
+            "clerk_user_id",
+            "year",
+            "agent"
+          ],
+          "isUnique": true,
+          "where": "\"report_tasks\".\"status\" in ('awaiting_upload', 'queued', 'processing')"
+        },
+        "tasks_report_created": {
+          "name": "tasks_report_created",
+          "columns": [
+            "report_id",
+            "created_at"
+          ],
+          "isUnique": false
+        },
+        "tasks_expiry": {
+          "name": "tasks_expiry",
+          "columns": [
+            "status",
+            "expires_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "report_tasks_report_id_clerk_user_id_year_reports_id_clerk_user_id_year_fk": {
+          "name": "report_tasks_report_id_clerk_user_id_year_reports_id_clerk_user_id_year_fk",
+          "tableFrom": "report_tasks",
+          "tableTo": "reports",
+          "columnsFrom": [
+            "report_id",
+            "clerk_user_id",
+            "year"
+          ],
+          "columnsTo": [
+            "id",
+            "clerk_user_id",
+            "year"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "tasks_agent": {
+          "name": "tasks_agent",
+          "value": "\"report_tasks\".\"agent\" in ('all', 'codex', 'claude', 'antigravity', 'grok')"
+        },
+        "tasks_status": {
+          "name": "tasks_status",
+          "value": "\"report_tasks\".\"status\" in ('awaiting_upload', 'queued', 'processing', 'ready', 'failed', 'expired')"
+        },
+        "tasks_token": {
+          "name": "tasks_token",
+          "value": "(\"report_tasks\".\"status\" = 'awaiting_upload' and \"report_tasks\".\"token_hash\" is not null\n    and length(\"report_tasks\".\"token_hash\") = 64 and \"report_tasks\".\"token_hash\" not glob '*[^a-f0-9]*')\n    or (\"report_tasks\".\"status\" <> 'awaiting_upload' and \"report_tasks\".\"token_hash\" is null)"
+        },
+        "tasks_lifetime": {
+          "name": "tasks_lifetime",
+          "value": "\"report_tasks\".\"token_version\" > 0 and \"report_tasks\".\"expires_at\" > \"report_tasks\".\"created_at\""
+        }
+      }
+    }
+  },
+  "views": {},
+  "enums": {},
+  "_meta": {
+    "schemas": {},
+    "tables": {},
+    "columns": {}
+  },
+  "internal": {
+    "indexes": {}
+  }
+}

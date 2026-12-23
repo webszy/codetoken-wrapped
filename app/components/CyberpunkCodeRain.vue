@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { creatorRainTerms, rainContent, type RainAgent } from '~/constants/rain-content'
 import { createRainSampler } from '~/utils/rain-sampler'
+import { createStarPoints, drawStars, star } from '~/utils/report/stars'
 
-const props = withDefaults(defineProps<{ agent?: RainAgent }>(), { agent: 'all' })
+const props = withDefaults(defineProps<{ agent?: RainAgent, transient?: boolean }>(), { agent: 'all' })
 const canvas = useTemplateRef('canvas')
 const { characters } = rainContent.basic
 const blue = ['#e0f1ff', '#90ceff', '#549aff', '#6366f1', '#785aff', '#4338ca']
@@ -33,7 +34,10 @@ onMounted(() => {
 
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
   const blueGlow = createGlow('#365fff')
-  const purpleGlow = createGlow('#a138ff')
+  const purpleGlow = createGlow('#7246eb')
+  let stars: ReturnType<typeof createStarPoints> = []
+  let glint: { x: number, y: number, start: number } | undefined
+  let time = 0
   let width = 0
   let height = 0
   let mobile = false
@@ -43,7 +47,7 @@ onMounted(() => {
   function createStream(step: number, speed: number, opacity: number) {
     const maxLength = Math.min(54, Math.max(18, height / step))
     const length = Math.round(maxLength * (0.4 + Math.random() * 0.6))
-    const colors = Math.random() < 0.54 ? blue : purple
+    const colors = Math.random() < 0.7 ? blue : purple
 
     return {
       x: 0,
@@ -86,7 +90,7 @@ onMounted(() => {
   const travelSeconds = (cycleSeconds - readSeconds) / 2
   const widths = new Map<string, number>()
   ctx.font = wordFont
-  for (const text of sampler.words) {
+  for (const text of props.transient ? [] : sampler.words) {
     widths.set(text, Math.ceil(ctx.measureText(text).width))
   }
 
@@ -187,7 +191,14 @@ onMounted(() => {
         }
         stream.nextChange -= delta
         if (stream.nextChange <= 0) {
-          pick(glyphs).text = pick(characters)
+          const index = Math.floor(Math.random() * glyphs.length)
+          const glyph = glyphs[index]!
+          glyph.text = pick(characters)
+          // Only one fading glyph can leave a glint at a time.
+          const y = stream.y - index * step
+          if (!glint && !motion.matches && glyph.alpha < .55 && y > 0 && y < height && Math.random() < .04) {
+            glint = { x, y, start: time }
+          }
           stream.nextChange = 0.09 + Math.random() * 0.24
         }
 
@@ -209,7 +220,17 @@ onMounted(() => {
         }
       }
     }
-    drawWords(delta)
+    time += delta
+    drawStars(ctx, stars, width, height, time, 'rain')
+    if (glint) {
+      const age = (time - glint.start) / 1.4
+      if (age >= 1 || motion.matches) glint = undefined
+      else {
+        ctx.fillStyle = '#dbeeff'
+        star(ctx, glint.x, glint.y, 4, .6 * Math.sin(Math.PI * Math.sqrt(age)))
+      }
+    }
+    if (!props.transient) drawWords(delta)
   }
 
   function tick(now: number) {
@@ -250,6 +271,8 @@ onMounted(() => {
     width = w
     const previousHeight = height
     height = h
+    stars = createStarPoints(Math.min(mobile ? 80 : 220, Math.max(44, Math.round(w * h / (mobile ? 4900 : 4000)))))
+    glint = undefined
     surface.width = pixels
     surface.height = Math.round(h * dpr)
     ctx.scale(dpr, dpr)
@@ -273,6 +296,7 @@ onMounted(() => {
       stream.x = (i + 1 + stream.offset) * spacing
     }
     for (const layer of layers) layer.streams.length = layer.count
+    if (props.transient) return draw(0)
 
     // Stagger the two sides so words take turns passing the reading point.
     laneWidth = width * (mobile ? 0.32 : 0.24)
@@ -320,3 +344,15 @@ onMounted(() => {
 <template>
   <canvas ref="canvas" aria-hidden="true" />
 </template>
+
+<style scoped>
+canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  mask-image: radial-gradient(ellipse 57% 55% at 50% min(43%, 380px),
+    #0003 20%, #0004 47%, #0007 69%, #000 94%);
+}
+</style>

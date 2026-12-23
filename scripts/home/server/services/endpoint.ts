@@ -1,0 +1,101 @@
+import { drizzle } from 'drizzle-orm/d1'
+import { z } from 'zod'
+import { collection, createLetterTask, renewLetterTask } from '../../letters/owner'
+import { products } from '../../letters/scope'
+import { agents } from '../database/schema'
+import { cancelTask, createTask, getTask, reissueToken } from './report-tasks'
+
+const createBody = z.strictObject({ agent: z.enum(agents) })
+const renewBody = z.strictObject({ tokenVersion: z.int().positive() })
+
+const letterBody = z.strictObject({ version: z.int().positive(), agent: z.enum(products) })
+type Action = 'create' | 'status' | 'reissue' | 'letters' | 'createLetter' | 'renewLetter' | 'replaceLetter' | 'cancel'
+
+export function taskEndpoint(action: Action) {
+  const readOnly = action === 'status' || action === 'letters'
+  return defineEventHandler(async (event) => {
+    setResponseHeader(event, 'Cache-Control', 'private, no-store')
+    setResponseHeader(event, 'Referrer-Policy', 'no-referrer')
+    function failure(status: number, code: string) {
+      setResponseStatus(event, status)
+      return { success: false, data: null, code }
+    }
+
+    try {
+      const auth = event.context.auth?.({ acceptsToken: 'session_token' })
+      if (!auth?.isAuthenticated || !auth.userId) return failure(401, 'UNAUTHORIZED')
+      if (event.path.includes('?')) return failure(400, 'INVALID_REQUEST')
+      const id = getRouterParam(event, 'id') ?? ''
+      if (action !== 'create' && !z.uuidv4().safeParse(id).success) return failure(404, 'NOT_FOUND')
+
+      let body: unknown
+      if (!readOnly) {
+        const origin = getRequestHeader(event, 'origin')
+        if (origin !== 'https://wrapped.codetoken.cloud') return failure(403, 'INVALID_ORIGIN')
+        if (getRequestHeader(event, 'content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') {
+          return failure(415, 'JSON_REQUIRED')
+        }
+        if (Number(getRequestHeader(event, 'content-length')) > 1024) return failure(413, 'REQUEST_TOO_LARGE')
+        const raw = await readRawBody(event, false)
+        if (!raw) return failure(400, 'INVALID_REQUEST')
+        if (raw.length > 1024) return failure(413, 'REQUEST_TOO_LARGE')
+        try { body = JSON.parse(raw.toString('utf8')) }
+        catch { return failure(400, 'INVALID_REQUEST') }
+        if (body && typeof body === 'object' && Object.hasOwn(body, '__proto__')) return failure(400, 'INVALID_REQUEST')
+      }
+
+      const env = event.context.cloudflare?.env
+      const limiter = readOnly ? env?.TASK_READ : env?.TASK_MUTATE
+      if (!limiter) return failure(503, 'SERVICE_UNAVAILABLE')
+      if (!(await limiter.limit({ key: auth.userId })).success) {
+        setResponseHeader(event, 'Retry-After', 60)
+        return failure(429, 'RATE_LIMITED')
+      }
+      const binding = event.context.cloudflare?.env?.WRAPPED_DB
+      if (!binding?.batch || !binding.prepare) return failure(503, 'SERVICE_UNAVAILABLE')
+      if (action === 'letters') {
+        const data = await collection(binding, auth.userId, id)
+        return data ? { success: true, data } : failure(404, 'NOT_FOUND')
+      }
+      if (action === 'createLetter') {
+        const parsed = letterBody.safeParse(body)
+        if (!parsed.success) return failure(400, 'INVALID_REQUEST')
+        const data = await createLetterTask(binding, auth.userId, id, parsed.data.version, parsed.data.agent)
+        if (data.error) return failure(data.error === 'NOT_FOUND' ? 404 : 409, data.error)
+        setResponseStatus(event, data.reused ? 200 : 201)
+        return { success: true, data }
+      }
+      if (action === 'renewLetter' || action === 'replaceLetter') {
+        const parsed = renewBody.safeParse(body)
+        if (!parsed.success) return failure(400, 'INVALID_REQUEST')
+        const data = await renewLetterTask(binding, auth.userId, id, parsed.data.tokenVersion,
+          action === 'replaceLetter' ? 'replace' : 'renew')
+        if (data.error) return failure(data.error === 'NOT_FOUND' ? 404 : 409, data.error)
+        return { success: true, data }
+      }
+      const db = drizzle(binding)
+      if (action === 'create') {
+        const parsed = createBody.safeParse(body)
+        if (!parsed.success) return failure(400, 'INVALID_REQUEST')
+        const data = await createTask(db, auth.userId, parsed.data.agent)
+        setResponseStatus(event, data.reused ? 200 : 201)
+        return { success: true, data }
+      }
+      if (action === 'status') {
+        const data = await getTask(db, auth.userId, id)
+        return data ? { success: true, data } : failure(404, 'NOT_FOUND')
+      }
+      const parsed = renewBody.safeParse(body)
+      if (!parsed.success) return failure(400, 'INVALID_REQUEST')
+      const data = action === 'cancel'
+        ? await cancelTask(db, auth.userId, id, parsed.data.tokenVersion)
+        : await reissueToken(db, auth.userId, id, parsed.data.tokenVersion)
+      if (data.error) return failure(data.error === 'NOT_FOUND' ? 404 : 409, data.error)
+      return { success: true, data }
+    }
+    catch {
+      // Database/SDK exceptions can contain SQL parameters or request metadata.
+      return failure(503, 'SERVICE_UNAVAILABLE')
+    }
+  })
+}

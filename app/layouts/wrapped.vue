@@ -3,8 +3,26 @@ import { reportYear } from '~/constants/prompt'
 
 const { siteName, siteUrl } = useRuntimeConfig().public
 const route = useRoute()
+const showAccount = computed(() => route.path === '/')
+const development = import.meta.dev
+const { open, isOpen } = useLoginModal()
 const pageTitle = computed(() => `${siteName} · ${route.params.year ?? reportYear} AI Coding Wrapped`)
 const canonicalUrl = computed(() => new URL(route.path, siteUrl).href)
+
+// Both report links open a separate tab. Never hold up the browser's navigation.
+function fadeHome(event: MouseEvent) {
+  if (!showAccount.value || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+  const link = (event.target as Element).closest('a')
+  if (!link || link.origin !== location.origin || !/^\/(report|r)\//.test(link.pathname)) return
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+
+  const root = event.currentTarget as HTMLElement
+  for (const part of root.querySelectorAll('.aster-content, .creator-dock, .aster-rain, .wrapped-account')) {
+    const opacity = part.classList.contains('aster-rain') ? .5 : 0
+    // Restore the source tab automatically, including when a popup is blocked.
+    part.animate([{ opacity: 1 }, { opacity, offset: .625 }, { opacity: 1 }], { duration: 640, easing: 'ease-in-out' })
+  }
+}
 
 useSeoMeta({
   title: pageTitle, author: 'CodeToken',
@@ -22,8 +40,12 @@ useHead(() => ({
 </script>
 
 <template>
-  <div class="wrapped">
+  <div class="wrapped" :class="{ 'with-account': showAccount, 'signing-in': showAccount && isOpen }" @click="fadeHome">
     <NuxtLink class="aster-brand antialiased text-white" to="/">{{ siteName }}</NuxtLink>
+    <div v-if="showAccount" class="wrapped-account">
+      <UButton v-if="development" color="neutral" variant="ghost" class="account-pill px-5" @click="open()">Sign In</UButton>
+      <LazyAuthWrappedAccount v-else />
+    </div>
     <slot />
   </div>
 </template>
@@ -86,6 +108,14 @@ useHead(() => ({
 .wrapped {
   --font-unbounded: "Unbounded", "Unbounded Fallback";
   --brand-top: min(40px, 6vh);
+  --ui-midnight: #030814;
+  --ui-navy: #0a1629;
+  --ui-code-sky:
+    radial-gradient(ellipse 36% 70% at 14% 22%, #253e8a38, transparent),
+    radial-gradient(ellipse 38% 66% at 88% 42%, #30245c66, transparent),
+    radial-gradient(ellipse 58% 38% at 44% 105%, #35246647, transparent),
+    radial-gradient(ellipse at 49% 47%, #142641, var(--ui-navy) 45%, var(--ui-midnight) 85%);
+  background: var(--ui-midnight);
   position: relative;
 }
 
@@ -111,5 +141,73 @@ useHead(() => ({
   width: clamp(16px, 5vh, 24px);
   aspect-ratio: 1;
   background: url(/codetoken-logo.svg) center / contain no-repeat;
+}
+.signing-in :deep(:is(.aster-content, .creator-dock, .aster-brand, .wrapped-account)) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.wrapped-account {
+  position: absolute;
+  z-index: 12;
+  top: calc(var(--brand-top) + 12px);
+  translate: 0 -50%;
+  right: clamp(12px, 4vw, 48px);
+  display: flex;
+  font-family: var(--font-unbounded), system-ui, sans-serif;
+}
+
+.wrapped-account :deep(.account-pill) {
+  height: 44px;
+  border-radius: var(--radius-full, 9999px);
+  border: 1px solid rgb(255 255 255 / 28%);
+  background: color-mix(in srgb, var(--ui-midnight) 58%, transparent);
+  backdrop-filter: blur(20px) saturate(140%);
+  color: white;
+  font-size: .75rem;
+  font-weight: 500;
+  outline-color: var(--ui-color-secondary-200);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.wrapped-account :deep(.account-pill:not(:has(:disabled)):is(:hover, :focus-within)) {
+  border-color: rgb(255 255 255 / 56%);
+  box-shadow: 0 0 16px color-mix(in srgb, var(--ui-color-secondary-400) 26%, transparent);
+}
+
+@media (max-height: 540px) {
+  /* Match the Agent bar's 16px line, 6px frame and responsive label padding. */
+  .wrapped-account :deep(.account-pill) {
+    height: clamp(26px, 5vh + 10px, 34px);
+  }
+}
+
+@media (max-width: 520px) {
+  .with-account .aster-brand {
+    margin-inline: clamp(12px, 4vw, 20px) auto;
+    font-size: clamp(11px, 3.4vw, 16px);
+    min-height: 24px;
+  }
+}
+
+@media (max-width: 680px) {
+  .with-account:has(.report-controls) .aster-brand {
+    margin-inline: clamp(12px, 4vw, 24px) auto;
+    min-height: 24px;
+    font-size: clamp(10px, 6vw - 12px, 16px);
+    gap: 6px;
+  }
+
+  .with-account:has(.report-controls) .aster-brand::before {
+    width: clamp(16px, 5vw, 24px);
+    flex-shrink: 0;
+  }
+}
+
+@media (max-width: 350px) {
+  .with-account:has(.report-controls) .aster-brand {
+    width: min-content;
+    line-height: 1.2;
+  }
 }
 </style>

@@ -1,0 +1,365 @@
+<script setup lang="ts">
+import { numberLabel } from '~/utils/report/annual-print'
+import { observationAt, part } from '~/utils/report/habits-print'
+import LetterCollection from './LetterCollection.vue'
+import LetterLedger from './LetterLedger.vue'
+import { companionsById } from '~/utils/report/companions'
+import type { Companion } from '~/utils/report/letter-data'
+import { locateLeaf, readingSize } from '~/utils/report/letter-plan'
+import { prepareBook, type LetterEdition } from '~/utils/report/letter-book'
+
+const props = defineProps<{ edition: LetterEdition, open: boolean }>()
+const emit = defineEmits<{ ready: [], error: [], replay: [], finish: [value: boolean] }>()
+const { report, nickname, inbox } = props.edition
+const collecting = ref(false)
+const measure = useTemplateRef('measure')
+const { writingNow, paused, mount, skip, pause, turn, reset, reflow } = useLetterPlayback()
+const book = shallowRef<Awaited<ReturnType<typeof prepareBook>>>()
+const letters = computed(() => book.value?.letters ?? [])
+const page = ref(1)
+const leaf = computed(() => book.value?.pages[page.value - 3])
+const introduction = ref(true)
+const chartReveal = ref(true)
+const total = computed(() => book.value?.titles.length ?? 0)
+const last = computed(() => page.value === total.value)
+const finished = computed(() => props.open && last.value && !writingNow.value)
+const dialog = ref<'details' | 'download' | 'annual' | null>(null)
+const { siteName } = useRuntimeConfig().public
+const progress = ref(0)
+const exportError = ref('')
+let printJob: AbortController | undefined
+const turning = ref(false)
+const exporting = ref(false)
+const failed = ref(false)
+const navigation = useTemplateRef('navigation')
+const observation = shallowRef<ReturnType<typeof observationAt>>()
+const folio = (n: number) => String(n).padStart(2, '0')
+
+function move(direction: number) {
+  if (!props.open || dialog.value || collecting.value || turning.value) return
+  const target = page.value + direction
+  if (target < 1 || target > total.value) return
+  visit(target)
+}
+
+function visit(target: number, nextBook = book.value) {
+  observation.value = undefined
+  turning.value = true
+  turn(target, () => {
+    if (page.value === 1) introduction.value = false
+    if (page.value === 2) chartReveal.value = false
+    book.value = nextBook
+    page.value = target
+    turning.value = false
+    nextTick(() => navigation.value?.focus({ preventScroll: true }))
+  }, nextBook)
+}
+
+function read(id: Companion) {
+  const index = book.value?.pages.findIndex(item => item.letter.agent === id) ?? -1
+  if (index >= 0 && page.value !== index + 3) visit(index + 3)
+}
+
+function receive(id: Companion) {
+  if (!book.value || !inbox || letters.value.some(item => item.agent === id) || !report.companions.includes(id)) return
+  const letter = inbox.sample(id)
+  if (!letter.message.trim()) return
+  const nextBook = book.value.layout([...letters.value, letter], measure.value!.clientWidth)
+  visit(nextBook.pages.findIndex(item => item.letter.agent === id) + 3, nextBook)
+}
+
+let size = 0
+function resize() {
+  const width = measure.value?.clientWidth
+  if (!width || !book.value || readingSize(width) === size || turning.value) return
+  size = readingSize(width)
+  const nextBook = book.value.layout(letters.value, width)
+  const target = last.value ? nextBook.titles.length : leaf.value ? locateLeaf(nextBook.pages, leaf.value) : page.value
+  book.value = nextBook
+  page.value = target
+  observation.value = undefined
+  reflow(nextBook, target)
+}
+
+function inspect(event: PointerEvent) {
+  if (page.value !== 2 || !props.open || turning.value) return
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  observation.value = observationAt(report,
+    (event.clientX - rect.left) / rect.width * 800,
+    (event.clientY - rect.top) / rect.height * 1000)
+}
+
+function keys(event: KeyboardEvent) {
+  if (dialog.value || collecting.value || !props.open || event.metaKey || event.altKey || event.ctrlKey) return
+  if (event.key === 'ArrowRight') move(1)
+  else if (event.key === 'ArrowLeft') move(-1)
+  else if (event.key === 'Escape' && writingNow.value) skip()
+  else if (event.key === ' ' && writingNow.value && event.target === navigation.value) pause()
+  else return
+  event.preventDefault()
+}
+
+let start: Touch | undefined
+function swipe(event: TouchEvent) {
+  const end = event.changedTouches[0]
+  if (!start || !end) return
+  const dx = end.clientX - start.clientX
+  if (Math.abs(dx) > 45 && Math.abs(dx) > 1.5 * Math.abs(end.clientY - start.clientY)) move(dx < 0 ? 1 : -1)
+  start = undefined
+}
+
+async function download(index: number) {
+  if (!book.value || exporting.value) return
+  exporting.value = true
+  failed.value = false
+  try {
+    await book.value.download(index)
+  }
+  catch {
+    failed.value = true
+  }
+  finally {
+    exporting.value = false
+  }
+}
+
+function closeDialog() {
+  printJob?.abort()
+  dialog.value = null
+  failed.value = false
+}
+
+async function downloadAnnual() {
+  if (!book.value || exporting.value || turning.value) return
+  exporting.value = true
+  dialog.value = 'annual'
+  exportError.value = ''
+  progress.value = 0
+  const job = new AbortController()
+  printJob = job
+  try {
+    const logo = new Image()
+    logo.src = '/codetoken-logo.svg'
+    await book.value.downloadAnnual({
+      signal: job.signal,
+      brand: { name: siteName, website: 'wrapped.codetoken.cloud', logo },
+      onProgress: value => progress.value = value,
+    })
+    dialog.value = null
+  }
+  catch (error) {
+    if (job.signal.aborted) return
+    if (typeof CompressionStream === 'undefined') {
+      exportError.value = 'PNG compression is unavailable. Please update your browser.'
+    }
+    else if (error instanceof DOMException && ['EncodingError', 'SecurityError'].includes(error.name)) {
+      exportError.value = 'A page image could not be loaded or read. Check your connection and retry.'
+    }
+    else {
+      exportError.value = 'Your browser couldn’t finish the PNG. Close other tabs to free memory and retry.'
+    }
+  }
+  finally {
+    exporting.value = false
+    printJob = undefined
+  }
+}
+
+let resumeOnClose = false
+watch(collecting, (open) => {
+  if (open) resumeOnClose = writingNow.value && !paused.value
+  if (resumeOnClose && !turning.value && writingNow.value && open !== paused.value) pause()
+})
+watch(turning, busy => !busy && resize())
+watch(finished, value => emit('finish', value))
+watch(() => props.open, (open) => {
+  if (open) nextTick(() => navigation.value?.focus({ preventScroll: true }))
+  else {
+    page.value = 1
+    introduction.value = true
+    chartReveal.value = true
+    collecting.value = false
+    observation.value = undefined
+    turning.value = false
+    closeDialog()
+    reset()
+  }
+})
+
+let observer: ResizeObserver | undefined
+let disposed = false
+onMounted(async () => {
+  try {
+    const width = measure.value!.clientWidth
+    size = readingSize(width)
+    book.value = await prepareBook(props.edition, width)
+    if (disposed) return
+    mount(book.value)
+    observer = new ResizeObserver(resize)
+    observer.observe(measure.value!)
+    window.addEventListener('keydown', keys)
+    emit('ready')
+  }
+  catch {
+    emit('error')
+  }
+})
+onBeforeUnmount(() => {
+  disposed = true
+  printJob?.abort()
+  observer?.disconnect()
+  window.removeEventListener('keydown', keys)
+})
+</script>
+
+<template>
+  <article
+    lang="en"
+    class="sheet" :class="{ correspondence: !!leaf }"
+    :aria-label="book?.titles[page - 1]"
+    @pointerdown="inspect"
+    @pointermove="inspect"
+    @pointerleave="observation = $event.pointerType === 'touch' ? observation : undefined"
+    @touchstart="start = $event.touches.length === 1 ? $event.touches[0] : undefined"
+    @touchend="swipe"
+    @touchcancel="start = undefined"
+  >
+    <i ref="measure" class="measure" aria-hidden="true" />
+    <canvas ref="sheet" width="1600" height="2000" aria-hidden="true" />
+    <canvas
+      ref="writing" width="1600" height="2000" aria-hidden="true"
+      :class="{ folded: !open, reveal: introduction && open && page === 1, chart: chartReveal && page === 2 }"
+    />
+    <p v-if="observation" class="observation" aria-hidden="true">
+      <b>{{ observation.label }}</b> · {{ numberLabel(observation.point.value) }} tokens
+      <template v-if="observation.point.share !== null"> · {{ part(observation.point) }}</template>
+      <template v-if="observation.partial"> · Partial</template>
+    </p>
+    <div class="sr-only">
+      <h2>{{ book?.titles[page - 1] }}</h2>
+      <p v-if="page === 1">
+        {{ nickname }}. {{ report.partial ? 'Partial coverage.' : '' }}
+        {{ numberLabel(report.totalTokens) }} tokens, {{ report.activeDays }} active days,
+        {{ report.longestStreak }} days in a row, {{ numberLabel(report.sessions) }} sessions.
+        <template v-if="report.identity">
+          Preview level {{ report.identity.level }}, {{ report.identity.title }}.
+          {{ report.identity.badges.join(', ') }}.
+        </template>
+      </p>
+      <p v-else-if="page === 2">{{ report.habit }} Open token details for counts, coverage and peak values.</p>
+      <p v-else-if="leaf" :lang="/\p{Script=Han}/u.test(leaf.letter.message) ? 'zh-CN' : 'en'">
+        {{ leaf.lines.join(' ') }}
+        <template v-if="leaf.index + 1 === leaf.count">Signed by {{ companionsById[leaf.letter.agent].name }}, {{ leaf.letter.date }}.</template>
+      </p>
+      <p v-else-if="last">{{ report.year }} Leaderboard · Coming Soon</p>
+    </div>
+  </article>
+  <Teleport v-if="open && book" to=".report">
+    <template v-if="inbox">
+      <UButton
+        class="inbox" variant="ghost" icon="i-lucide-mail-open" :disabled="turning"
+        :aria-label="'Collect letters, ' + letters.length + ' of ' + report.companions.length + ' received'"
+        title="Collect letters" @click="collecting = true"
+      >
+        <span>Letters &nbsp; {{ letters.length }} / {{ report.companions.length }}</span>
+      </UButton>
+      <LetterCollection
+        v-model:open="collecting" :companions="report.companions" :letters="letters" :year="report.year"
+        @receive="receive" @read="read"
+      />
+    </template>
+    <div class="reading-desk" lang="en" :class="{ concluded: finished }">
+      <nav
+        ref="navigation" class="reading-nav" tabindex="-1"
+        aria-label="Annual letter navigation"
+      >
+        <UButton variant="ghost" class="step" aria-label="Previous page" title="Previous page" :disabled="page === 1" @click="move(-1)">
+          <svg viewBox="0 0 34 14" aria-hidden="true"><path d="M32 7H2M10 1Q7 5 2 7Q7 9 10 13" /></svg>
+        </UButton>
+        <div class="folio" aria-live="polite" aria-atomic="true">
+          <span>{{ folio(page) }}</span><i aria-hidden="true" /><span>{{ folio(total) }}</span>
+          <span class="sr-only">{{ book.titles[page - 1] }}</span>
+        </div>
+        <UButton variant="ghost" class="step" aria-label="Next page" title="Next page" :disabled="last" @click="move(1)">
+          <svg viewBox="0 0 34 14" aria-hidden="true"><path d="M2 7H32M24 1Q27 5 32 7Q27 9 24 13" /></svg>
+        </UButton>
+        <UButton
+          v-if="!finished" variant="ghost" class="utility replay" aria-label="Replay" title="Replay"
+          icon="i-lucide-rotate-ccw" @click="emit('replay')"
+        />
+        <template v-if="writingNow">
+          <UButton
+            variant="ghost" class="utility playback" :icon="paused ? 'i-lucide-play' : 'i-lucide-pause'"
+            :aria-label="paused ? 'Resume writing' : 'Pause writing'" @click="pause"
+          />
+          <UButton variant="ghost" class="skip" aria-label="Skip writing" @click="skip">Skip</UButton>
+        </template>
+        <UButton
+          v-else-if="page === 2" variant="ghost" class="utility details" aria-label="Token details" title="Token details"
+          @click="dialog = 'details'"
+        >Details</UButton>
+        <UButton
+          v-else-if="!finished" variant="ghost" class="utility details" aria-label="Download" title="Download"
+          icon="i-lucide-download" @click="dialog = 'download'"
+        />
+      </nav>
+
+      <div v-if="finished" class="closing">
+        <div class="choices">
+          <UButton variant="ghost" icon="i-lucide-heart" disabled title="Unavailable in this preview">Like</UButton>
+          <UButton variant="ghost" icon="i-lucide-share" disabled title="Unavailable in this preview">Share</UButton>
+          <UButton variant="ghost" icon="i-lucide-download" :disabled="exporting || turning" @click="downloadAnnual">Download</UButton>
+          <UButton variant="ghost" icon="i-lucide-rotate-ccw" @click="emit('replay')">Replay</UButton>
+        </div>
+        <p class="pending">Like and Share are unavailable in this preview.</p>
+        <UButton to="/" variant="ghost" class="create" trailing-icon="i-lucide-arrow-up-right">Create Your Wrapped</UButton>
+      </div>
+    </div>
+    <UModal
+      :open="dialog !== null && dialog !== 'annual'"
+      :title="dialog === 'details' ? 'Your Coding Habits' : 'Download a keepsake'"
+      :description="dialog === 'details' ? 'Token counts in ' + report.timeZone + '. Each share uses the known tokens in that category.' : 'Save a page as a 1600 × 2000 PNG with the preview mark.'"
+      :ui="{ overlay: 'print-veil', content: 'print-dialog', title: 'text-inherit font-normal text-2xl', description: 'text-inherit opacity-80', close: 'text-inherit' }"
+      @update:open="!$event && closeDialog()"
+    >
+      <template #body>
+        <LetterLedger v-if="dialog === 'details'" :report="report" />
+        <div v-else class="exports">
+          <UButton
+            v-for="(title, index) in book.titles" :key="index" :disabled="exporting" variant="ghost"
+            trailing-icon="i-lucide-download" @click="download(index + 1)"
+          >
+            {{ folio(index + 1) }} · {{ title }}
+          </UButton>
+          <UiAsyncState :status="failed ? 'error' : 'ready'" title="Export failed. Please try again." />
+        </div>
+      </template>
+    </UModal>
+    <UModal
+      :open="dialog === 'annual'"
+      title="Your annual letter"
+      description="One high-resolution PNG, created on this device."
+      :ui="{ overlay: 'print-veil', content: 'print-dialog', title: 'text-inherit font-normal text-2xl', description: 'text-inherit opacity-80', close: 'text-inherit' }"
+      @update:open="!$event && closeDialog()"
+    >
+      <template #body>
+        <UiAsyncState :status="exportError ? 'error' : 'loading'" title="Preparing PNG">
+          <template #loading>
+            <p class="mb-3 flex justify-between">
+              <span>{{ progress ? 'Creating PNG' : 'Preparing pages' }}</span>
+              <span class="tabular-nums">{{ progress }}%</span>
+            </p>
+            <UProgress :model-value="progress" aria-label="PNG progress" :ui="{ base: 'bg-white/10', indicator: 'bg-[var(--ui-gold)]' }" />
+            <UButton variant="link" class="mt-4 px-0 text-inherit" @click="closeDialog">Cancel</UButton>
+          </template>
+          <template #error>
+            <p role="alert">{{ exportError }}</p>
+            <UButton variant="outline" color="neutral" :disabled="exporting" class="mt-4" @click="downloadAnnual">Retry</UButton>
+          </template>
+        </UiAsyncState>
+      </template>
+    </UModal>
+  </Teleport>
+</template>
+
+<style scoped src="~/assets/css/letter-reader.css" />

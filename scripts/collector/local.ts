@@ -90,14 +90,18 @@ export class Collection {
   omitted = 0
   incomplete = false
 
-  constructor(adapter: UsageAdapter, window: AdapterWindow) {
+  constructor(adapter: Pick<UsageAdapter, 'agentId' | 'version'>, window: AdapterWindow) {
     this.agentId = adapter.agentId
     this.version = adapter.version
     this.window = window
   }
 
-  skip(code: WarningCode, unknownCount = false) {
+  warn(code: WarningCode) {
     this.problems.set(code, (this.problems.get(code) ?? 0) + 1)
+  }
+
+  skip(code: WarningCode, unknownCount = false) {
+    this.warn(code)
     this.omitted++
     if (unknownCount) this.incomplete = true
   }
@@ -165,7 +169,7 @@ export class Collection {
 
 export abstract class LocalAdapter implements UsageAdapter {
   abstract readonly agentId: AgentId
-  readonly version = '1.0.0'
+  readonly version: string = '1.0.0'
   readonly options: Options
   private last?: Collection
 

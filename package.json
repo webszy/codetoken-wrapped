@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "build": "node scripts/build-collector.mjs --check && node --env-file-if-exists=.env node_modules/nuxt/bin/nuxt.mjs build && node scripts/build-collector.mjs --built",
-    "build:home": "node scripts/build-collector.mjs --check && nuxt generate scripts/home && node scripts/home/prepare.mjs",
+    "build:home": "node scripts/build-collector.mjs --check && nuxt build scripts/home && node scripts/home/prepare.mjs",
     "deploy:home": "pnpm build:home && wrangler deploy --config wrangler.home.jsonc",
     "dev": "node --env-file-if-exists=.env node_modules/nuxt/bin/nuxt.mjs dev",
     "generate": "node --env-file-if-exists=.env node_modules/nuxt/bin/nuxt.mjs generate",

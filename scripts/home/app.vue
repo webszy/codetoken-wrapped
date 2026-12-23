@@ -1,3 +1,3 @@
 <template>
-  <UApp><NuxtRouteAnnouncer /><NuxtLayout><NuxtPage /></NuxtLayout></UApp>
+  <UApp><NuxtRouteAnnouncer /><AuthLoginModal /><NuxtLayout><NuxtPage /></NuxtLayout></UApp>
 </template>

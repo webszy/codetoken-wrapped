@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util'
 import { isAbsolute } from 'node:path'
 import { choices } from './dispatch.ts'
 import type { Choice } from './dispatch.ts'
+import { emitReport } from './output.ts'
 import { collectReport } from './report.ts'
 import { windowFor } from './local.ts'
 
@@ -26,7 +27,7 @@ async function main() {
   const options = { year: Number(values.year), timeZone: values.timezone, home: values.home }
   windowFor(options)
   const report = await collectReport(choice, options)
-  process.stdout.write(JSON.stringify(report) + '\n')
+  process.exitCode = emitReport(report, text => process.stdout.write(text), code => console.error(code))
 }
 
 try {

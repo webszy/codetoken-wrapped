@@ -1,0 +1,125 @@
+import { and, eq, gt, lte, sql } from 'drizzle-orm'
+import type { DrizzleD1Database } from 'drizzle-orm/d1'
+import { digest, issue } from '../../credential.ts'
+import { recoverySeconds } from '../../recovery.ts'
+import { reports, tasks, submissions, intents } from '../database/schema.ts'
+
+type Task = typeof tasks.$inferSelect
+type Scope = Pick<Task, 'id' | 'clerkUserId' | 'year' | 'agent'>
+type Database = DrizzleD1Database
+const year = 2026
+const fields = {
+  taskId: tasks.id, reportId: tasks.reportId, agent: tasks.agent, year: tasks.year,
+  status: tasks.status, expiresAt: tasks.expiresAt, tokenVersion: tasks.tokenVersion,
+  createdAt: tasks.createdAt, updatedAt: tasks.updatedAt,
+}
+
+function owned(clerkUserId: string, id: string) {
+  return and(eq(tasks.id, id), eq(tasks.clerkUserId, clerkUserId), eq(tasks.year, year))
+}
+
+// Internal only. A positive check is not consumption or authorization for a write.
+// The upload endpoint independently compares the hash in the reservation write.
+export async function verifySubmissionToken(db: Database, scope: Scope, token: string, now = new Date()) {
+  if (!/^ctw1_[0-9a-f]{64}$/.test(token) || scope.year !== year) return false
+  const hash = await digest(scope, token)
+  const [match] = await db.select({ id: tasks.id }).from(tasks).where(and(
+    owned(scope.clerkUserId, scope.id), eq(tasks.agent, scope.agent),
+    eq(tasks.status, 'awaiting_upload'), gt(tasks.expiresAt, now), eq(tasks.tokenHash, hash),
+  ))
+  return !!match
+}
+
+export async function createTask(db: Database, clerkUserId: string, agent: Task['agent'], now = new Date()) {
+  const id = crypto.randomUUID()
+  const scope = { id, clerkUserId, year, agent }
+  const { token, tokenHash, expiresAt } = await issue(scope, now)
+  const reportId = db.select({ id: reports.id }).from(reports)
+    .where(and(eq(reports.clerkUserId, clerkUserId), eq(reports.year, year)))
+  // SQLite needs the literal partial-index predicate to select tasks_active_source.
+  const activeSource = and(
+    eq(tasks.clerkUserId, clerkUserId), eq(tasks.year, year), eq(tasks.agent, agent),
+    sql`${tasks.status} in ('awaiting_upload', 'queued', 'processing')`,
+  )
+
+  // D1 runs the batch atomically. A concurrent loser gets metadata only and
+  // cannot accidentally revoke the credential already returned to the winner.
+  const [, , , [task]] = await db.batch([
+    db.insert(reports).values({
+      id: crypto.randomUUID(), shareId: crypto.randomUUID(), clerkUserId, year, createdAt: now, updatedAt: now,
+    }).onConflictDoNothing({ target: [reports.clerkUserId, reports.year] }),
+    db.update(tasks).set({ status: 'expired', tokenHash: null, updatedAt: now }).where(and(
+      activeSource, eq(tasks.status, 'awaiting_upload'), lte(tasks.expiresAt, now),
+      // A queued delivery can outlive the upload credential. Preserve its reservation.
+      sql`not exists (select 1 from report_submissions where task_id = report_tasks.id)`,
+    )),
+    db.insert(tasks).values({
+      ...scope, reportId: sql`(${reportId})`, tokenHash, expiresAt, createdAt: now, updatedAt: now,
+    }).onConflictDoNothing(),
+    db.select(fields).from(tasks).where(activeSource),
+  ])
+  if (!task) throw new Error('Task unavailable')
+  if (task.status === 'awaiting_upload' && task.expiresAt <= now) task.status = 'expired'
+  return task.taskId === id
+    ? { ...task, reused: false, submissionToken: token }
+    : { ...task, reused: true }
+}
+
+export async function getTask(db: Database, clerkUserId: string, id: string, now = new Date()) {
+  const [task] = await db.select({
+    ...fields, version: submissions.version, intentOrder: intents.sequence, current: reports.currentVersion,
+    flagged: sql<number>`coalesce(${tasks.recoveryMessageId}=${submissions.messageId},0)`,
+  }).from(tasks)
+    .innerJoin(reports, eq(reports.id, tasks.reportId))
+    .innerJoin(intents, eq(intents.taskId, tasks.id))
+    .leftJoin(submissions, eq(submissions.taskId, tasks.id))
+    .where(owned(clerkUserId, id))
+  if (!task) return undefined
+  const { current, flagged, ...data } = task
+  const pending = task.status === 'awaiting_upload'
+  const stale = (task.status === 'queued' || task.status === 'processing')
+    && (!!flagged || task.updatedAt.getTime() <= now.getTime() - recoverySeconds * 1000)
+  if (pending && task.expiresAt <= now) data.status = 'expired'
+  return { ...data, isCurrent: task.version !== null && task.version === current,
+    canCancel: pending || stale, recoverable: stale || task.status === 'failed' || (pending && task.version !== null) }
+}
+
+export async function reissueToken(
+  db: Database, clerkUserId: string, id: string, tokenVersion: number, now = new Date(),
+) {
+  const task = await getTask(db, clerkUserId, id, now)
+  if (!task) return { error: 'NOT_FOUND' } as const
+  const { token, tokenHash, expiresAt } = await issue({ id, clerkUserId, year, agent: task.agent }, now)
+  // Only an outstanding task can be renewed, including after its deadline.
+  // A replacement task permanently retires its predecessor.
+  const [updated] = await db.update(tasks).set({
+    tokenHash, expiresAt, updatedAt: now, tokenVersion: tokenVersion + 1,
+  }).where(and(
+    owned(clerkUserId, id), eq(tasks.agent, task.agent), eq(tasks.status, 'awaiting_upload'),
+    eq(tasks.tokenVersion, tokenVersion),
+    sql`not exists (select 1 from report_submissions where task_id = report_tasks.id
+      and dispatch_until > unixepoch())`,
+  )).returning(fields)
+  if (!updated) return { error: 'TASK_CONFLICT' } as const
+  return { ...updated, submissionToken: token }
+}
+
+// A cancelled task is terminal. Its immutable submission and intent are retained.
+// The next explicit create allocates a new task ID, intent and independent receipt.
+export async function cancelTask(db: Database, owner: string, id: string, tokenVersion: number, now = new Date()) {
+  const task = await getTask(db, owner, id, now)
+  if (!task) return { error: 'NOT_FOUND' } as const
+  if (!task.canCancel) return { error: 'TASK_CONFLICT' } as const
+  const cutoff = Math.floor(now.getTime() / 1000) - recoverySeconds
+  const [updated] = await db.update(tasks).set({
+    status: 'expired', tokenHash: null, tokenVersion: tokenVersion + 1, updatedAt: now, recoveryMessageId: null,
+  }).where(and(
+    owned(owner, id), eq(tasks.tokenVersion, tokenVersion),
+    sql`(${tasks.status}='awaiting_upload' or (${tasks.status} in ('queued','processing')
+      and (${tasks.updatedAt}<=${cutoff} or ${tasks.recoveryMessageId}=(select message_id from report_submissions
+        where task_id=report_tasks.id))))`,
+    sql`not exists (select 1 from report_submissions where task_id=report_tasks.id and report_json is not null)`,
+  )).returning(fields)
+  if (!updated) return { error: 'TASK_CONFLICT' } as const
+  return { ...updated, cancelled: true }
+}

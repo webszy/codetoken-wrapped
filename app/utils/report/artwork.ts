@@ -1,35 +1,12 @@
+import { createStarPoints, drawStars, randomSequence, star } from './stars'
+
 const turn = 2 * Math.PI
 const gold = '#f5d197'
 const paper = '#fff1cb'
 
-// The exported example uses the same star field and activity pattern on every replay.
-function randomSequence(seed: number) {
-  return () => {
-    seed = seed * 16807 % 2147483647
-    return seed / 2147483647
-  }
-}
-
-function star(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, opacity = 1) {
-  ctx.save()
-  ctx.globalAlpha = opacity
-  ctx.translate(x, y)
-  ctx.beginPath()
-  ctx.moveTo(0, -radius)
-  ctx.quadraticCurveTo(radius * .055, -radius * .06, radius * .8, 0)
-  ctx.quadraticCurveTo(radius * .055, radius * .06, 0, radius)
-  ctx.quadraticCurveTo(-radius * .055, radius * .06, -radius * .8, 0)
-  ctx.quadraticCurveTo(-radius * .055, -radius * .06, 0, -radius)
-  ctx.fill()
-  ctx.restore()
-}
-
 export function createNightSky(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d')!
-  const random = randomSequence(172)
-  const points = Array.from({ length: 410 }, () => ({
-    x: random(), y: random(), size: random(), speed: random(),
-  }))
+  const points = createStarPoints(410)
   const sparks = points.slice(0, 160)
   let width = 0
   let height = 0
@@ -79,22 +56,7 @@ export function createNightSky(canvas: HTMLCanvasElement) {
     }
     ctx.restore()
 
-    for (const { x, y, size, speed } of points) {
-      const brightness = .65 + .35 * Math.sin(time * (.4 + speed) + x * 130)
-      const px = x * width + Math.cos(time * .3 + speed * 30) * 3
-      const py = ((y * height - time * 3 * speed) % height + height) % height
-      ctx.fillStyle = speed > .47 ? '#ffcf82' : '#dbedff'
-      if (size > .962) {
-        star(ctx, px, py, 3 + size * 5, brightness * .73)
-      }
-      else {
-        ctx.globalAlpha = (.16 + .66 * size ** 2) * brightness
-        ctx.beginPath()
-        ctx.arc(px, py, .42 + 1.2 * size ** 3, 0, turn)
-        ctx.fill()
-        ctx.globalAlpha = 1
-      }
-    }
+    drawStars(ctx, points, width, height, time)
     if (elapsed < 1.35 || elapsed >= 4.9) return
     ctx.fillStyle = '#ffdc8b'
     for (const { x, y, size, speed } of sparks) {

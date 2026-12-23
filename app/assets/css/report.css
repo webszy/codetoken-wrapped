@@ -28,7 +28,7 @@
   position: relative;
   height: 100dvh;
   overflow: hidden;
-  background: radial-gradient(ellipse at 49% 47%, #1d3350, #0a1629 46%, #030814 82%, #030710);
+  background: radial-gradient(ellipse at 49% 47%, #1d3350, var(--ui-navy) 46%, var(--ui-midnight) 82%, #030710);
   color: var(--ui-gold);
   font-family: ReportSong, serif;
   line-height: normal;
@@ -41,6 +41,52 @@
   width: 100%;
   height: 100%;
   pointer-events: none;
+}
+
+.code-sky {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--ui-code-sky);
+  animation: dissolve-code 700ms 300ms ease-in-out both;
+}
+
+.code-sky canvas {
+  animation: dim-code 400ms ease-out both;
+}
+
+@keyframes dim-code {
+  to { opacity: .48; }
+}
+
+@keyframes dissolve-code {
+  to { opacity: 0; }
+}
+
+@keyframes arrive {
+  from { visibility: hidden; opacity: 0; transform: translateY(12px) scale(.96); }
+}
+
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .report[data-arrival="pending"] :is(.intro, .stage, .audio) {
+    opacity: 0;
+  }
+
+  .report[data-arrival="home"] {
+    --arrival-delay: 800ms;
+  }
+
+  .report:not([data-arrival="pending"]) :is(.intro, .audio) {
+    animation: reveal 550ms ease-out var(--arrival-delay, 0ms) backwards;
+  }
+
+  .report:not([data-arrival="pending"]) .stage {
+    animation: arrive 700ms cubic-bezier(.22,.68,.29,1) var(--arrival-delay, 0ms) backwards;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .code-sky { display: none; animation: none; }
 }
 
 .report :is(button, a) {
@@ -485,4 +531,55 @@
 @keyframes reveal {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+
+/* Only the inserted sheet changes size. Keep the envelope's stage untouched. */
+.proof {
+  --paper-shift: 0px;
+  --reading-width: min(94vw, 80dvh - 144px, 712px);
+  --card-width: var(--reading-width);
+}
+
+.proof .letter {
+  aspect-ratio: 4/5;
+  border-radius: calc(var(--ui-radius) * .7);
+  background: #0b182b;
+  box-shadow: 0 15px 60px #0009, 0 6px 13px #0007, 0 0 1px 1px #c8ab7044;
+}
+
+.reading .letter {
+  translate: -50% calc(-50% + 2.6dvh + var(--paper-shift));
+}
+
+.reading .letter:has(:deep(.correspondence)) {
+  overflow: visible;
+}
+
+.reading .letter:has(:deep(.correspondence)) .shine {
+  display: none;
+}
+
+.proof.finished {
+  --paper-shift: -54px;
+  --card-width: min(94vw, 80dvh - 224px, 650px);
+}
+
+@media (max-height: 650px) {
+  .proof { --reading-width: min(94vw, 80dvh - 113px); }
+  .proof.finished { --card-width: min(94vw, 80dvh - 201px); }
+}
+
+@media (max-height: 535px) and (orientation: landscape) {
+  .proof, .proof.finished {
+    --paper-shift: 29px;
+    --reading-width: min(50vw, 80dvh - 57px);
+    --card-width: var(--reading-width);
+    --paper-left: -20vw;
+  }
+
+  .reading .letter { translate: calc(-50% + var(--paper-left)) calc(-50% + 2.6dvh + var(--paper-shift)); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .reading .letter { transition: translate .55s ease, width .55s ease; }
 }

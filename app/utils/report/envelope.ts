@@ -6,7 +6,7 @@ const duration = 5.36
 
 export function createEnvelopeScene(root: HTMLElement, onReveal: () => void) {
   const part = (name: string) => root.querySelector<HTMLElement>(`.${name}`)!
-  const sky = createNightSky(root.querySelector('canvas')!)
+  const sky = createNightSky(root.querySelector<HTMLCanvasElement>('.sky')!)
   const intro = part('intro')
   const stage = part('stage')
   const lid = part('lid')
@@ -97,21 +97,29 @@ export function createEnvelopeScene(root: HTMLElement, onReveal: () => void) {
     frameId = reduced ? 0 : requestAnimationFrame(tick)
   }
 
+  function syncPlayback() {
+    cancelAnimationFrame(frameId)
+    frameId = 0
+    if (document.hidden) return
+    lastSkyFrame = -100
+    tick(performance.now())
+  }
+
   function resize() {
     width = root.clientWidth
     height = root.clientHeight
-    envelope = stage.getBoundingClientRect()
+    // The entrance transforms the stage. Measure its resting layout for the knife and orbits.
+    envelope = new DOMRect(0, stage.offsetTop - stage.offsetHeight / 2, stage.offsetWidth, stage.offsetHeight)
     cardWidth = letter.offsetWidth
     sky.resize(envelope)
     position(elapsed)
-    cancelAnimationFrame(frameId)
-    lastSkyFrame = -100
-    tick(performance.now())
+    syncPlayback()
   }
 
   const observer = new ResizeObserver(resize)
   observer.observe(root)
   observer.observe(stage)
+  document.addEventListener('visibilitychange', syncPlayback)
   reducedMotion.addEventListener('change', resize)
   resize()
 
@@ -131,6 +139,7 @@ export function createEnvelopeScene(root: HTMLElement, onReveal: () => void) {
     },
     dispose() {
       observer.disconnect()
+      document.removeEventListener('visibilitychange', syncPlayback)
       reducedMotion.removeEventListener('change', resize)
       cancelAnimationFrame(frameId)
       sound.stop()

@@ -20,8 +20,10 @@ function metrics(u: Fields, headless: boolean) {
   return result
 }
 
-function calls(value: unknown) {
+function calls(usage: Fields) {
+  const value = usage.modelCalls ?? usage.model_calls
   if (value == null) return null
+  if (usage.model_calls != null && usage.model_calls !== value) throw new Error('INVALID_COUNT')
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error('INVALID_COUNT')
   return value
 }
@@ -31,12 +33,36 @@ function partitions(models: Fields, total: TokenMetrics, requests: number | null
   for (const [name, value] of Object.entries(models)) {
     const part = object(value)
     if (!part) return
-    rows.push({ modelId: publicModelId(name), tokens: metrics(part, headless), modelRequests: calls(part.modelCalls) })
+    rows.push({ modelId: publicModelId(name), tokens: metrics(part, headless), modelRequests: calls(part) })
   }
   const sums = aggregateTokens(rows.map(row => row.tokens))
-  const n = sumCounts(rows.map(row => row.modelRequests))
-  if (requests !== null && n !== null && n !== requests) return
-  if (metricKeys.every(k => total[k] === sums[k])) return rows
+  // A null sum can hide individual values that the parent cannot substantiate.
+  for (const key of metricKeys) {
+    if (total[key] !== sums[key] || (total[key] === null && rows.some(row => row.tokens[key] !== null))) return
+  }
+  const counts = rows.map(row => row.modelRequests)
+  const exact = sumCounts(counts)
+  const known = sumCounts(counts, true)
+  if (requests !== null && ((exact !== null && exact !== requests) || (known !== null && known > requests))) return
+  return rows
+}
+
+// Null parent counts can hide an overflowing model subtotal across turns.
+// Discard the disputed breakdowns together, never based on input order.
+function checkPartialCalls(rows: Row[]) {
+  const partial = rows.filter(row => row.modelRequests === null
+    && modelParts.get(row)?.some(part => part.modelRequests !== null))
+  if (!partial.length) return
+  try {
+    sumCounts(rows.flatMap(row => (modelParts.get(row) ?? [row]).map(part => part.modelRequests)), true)
+  }
+  catch (error) {
+    if (!(error instanceof RangeError)) throw error
+    for (const row of partial) {
+      modelParts.delete(row)
+      row.modelId = 'unknown'
+    }
+  }
 }
 
 async function sessionInfo(path: string) {
@@ -50,6 +76,7 @@ async function sessionInfo(path: string) {
 
 export class GrokAdapter extends LocalAdapter {
   readonly agentId = 'grok-cli'
+  override readonly version = '1.0.1'
   get root() { return rootFor(this.options, 'GROK_HOME', '.grok') }
   async detect() {
     return !!(await stat(this.root))?.isDirectory()
@@ -83,8 +110,9 @@ export class GrokAdapter extends LocalAdapter {
       }
       if (!headless) acpSessions.add(session)
       // num_turns only counts main-agent rounds. It excludes subagent calls.
-      const modelRequests = calls(u.modelCalls ?? u.model_calls)
-      const split = object(u.modelUsage ?? row.modelUsage)
+      const modelRequests = calls(u)
+      const rawSplit = u.modelUsage ?? u.model_usage ?? row.modelUsage ?? row.model_usage
+      const split = object(rawSplit)
       let parts: ModelPart[] | undefined
       if (split && Object.keys(split).length) {
         try {
@@ -97,9 +125,12 @@ export class GrokAdapter extends LocalAdapter {
         source: headless ? 'grok_headless' : 'grok_acp',
         identity: identity(this.agentId, session, { eventId: event }), time: { precision: 'event', at },
         tokens, modelRequests: modelRequests ?? sumCounts((parts ?? []).map(row => row.modelRequests)),
-        modelId: parts?.length === 1 ? parts[0]!.modelId : split ? 'unknown' : publicModelId(update.model),
+        // A turn label alone cannot establish which models handled multiple calls.
+        modelId: parts?.length === 1 ? parts[0]!.modelId
+          : rawSplit == null && modelRequests === 1 ? publicModelId(update.model) : 'unknown',
       }
-      if (parts && parts.length > 1) modelParts.set(observation, parts)
+      // Even a sole model may have no reported call count. Keep that null.
+      if (parts) modelParts.set(observation, parts)
       const previous = events.get(event)
       if (!previous) events.set(event, observation)
       else if (metricKeys.some(k => previous.tokens[k] !== null && tokens[k] !== null && previous.tokens[k] !== tokens[k])) {
@@ -155,5 +186,6 @@ export class GrokAdapter extends LocalAdapter {
       }
       else batch.add(row)
     }
+    checkPartialCalls(batch.records)
   }
 }

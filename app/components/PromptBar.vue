@@ -1,11 +1,26 @@
 <script setup lang="ts">
-import { skillPath } from '~/constants/prompt'
+import { writePrompt } from '~/utils/prompt-clipboard'
+import type { RainAgent } from '~/constants/rain-content'
+import { skillPath, wrappedOrigin } from '~/constants/prompt'
 import { promptPrivacy } from '~/constants/prompt-privacy'
 
 const props = defineProps<{ prompt: string }>()
-const skillSource = `https://wrapped.codetoken.cloud${skillPath}`
+const skillSource = wrappedOrigin + skillPath
+const agent = defineModel<RainAgent>('agent', { required: true })
+const development = import.meta.dev
+const owner = useState<string | null | undefined>('wrapped-prompt-owner')
+const { isOpen, open: openLogin } = useLoginModal()
+const { text, busy, decision, notice, prepare, reset, checkExpiry } = usePromptTask(agent, owner)
+const displayed = computed(() => text.value || props.prompt)
+const cancelling = ref(false)
+const confirmLabel = computed(() => {
+  if (cancelling.value) return 'Cancel task'
+  if (decision.value?.action === 'reissue') return 'Reissue & Copy Prompt'
+  if (decision.value?.action === 'create') return 'Start new task & copy'
+  return 'I understand & Copy Prompt'
+})
 const expanded = ref(false)
-const firstLine = computed(() => props.prompt.split('\n', 1)[0])
+const firstLine = computed(() => displayed.value.split('\n', 1)[0])
 const content = useTemplateRef('content')
 const state = ref<'idle' | 'copying' | 'success' | 'error'>('idle')
 const privacyOpen = ref(false)
@@ -23,6 +38,7 @@ function moveSheen(event: MouseEvent) {
 
 function resetPrompt() {
   privacyOpen.value = false
+  cancelling.value = false
   activeCopy?.abort()
   activeCopy = undefined
   clearTimeout(resetTimer)
@@ -59,61 +75,87 @@ function scrollToEnd(element: HTMLElement, signal: AbortSignal) {
   })
 }
 
-// Keep the trigger focusable when the dialog hands focus back during the scrolling animation.
+function showConsent() {
+  if (state.value === 'copying') return
+  decision.value = undefined
+  notice.value = ''
+  cancelling.value = false
+  privacyOpen.value = true
+}
+
+const login = development ? undefined : usePromptLogin(agent, owner, isOpen, () => openLogin(), showConsent)
+
 function setPrivacyOpen(open: boolean) {
-  privacyOpen.value = open && state.value !== 'copying'
+  if (state.value === 'copying') return
+  if (open) (login?.begin ?? showConsent)()
+  else privacyOpen.value = false
 }
 
-function confirmCopy() {
-  if (!privacyOpen.value) return
-  privacyOpen.value = false
-  // Keep the clipboard request in the confirmation gesture, before the modal fades out.
-  return copyPrompt()
-}
-
-async function copyPrompt() {
+async function confirmCopy() {
   const element = content.value
-  if (!element || state.value === 'copying') return
+  if (!element || !privacyOpen.value || state.value === 'copying') return
   clearTimeout(resetTimer)
   const copy = new AbortController()
   activeCopy = copy
   state.value = 'copying'
-
+  let prepared = false
   try {
-    const clipboard = navigator.clipboard
-    const canDefer = typeof ClipboardItem !== 'undefined' && typeof clipboard?.write === 'function'
-    const atEnd = element.scrollHeight - element.clientHeight - element.scrollTop <= 1
-    if (expanded.value && canDefer && !atEnd && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      // Start the clipboard request during the click. WebKit needs that activation.
-      // Rejecting the pending data on an Agent change leaves the clipboard untouched.
-      const data = scrollToEnd(element, copy.signal).then(() => {
-        copy.signal.throwIfAborted()
-        return new Blob([props.prompt], { type: 'text/plain' })
-      })
-      // Handle synchronous clipboard failures and cancellation of the pending data together.
-      const write = async () => clipboard.write([new ClipboardItem({ 'text/plain': data })])
-      await Promise.all([data, write()])
-    } else {
-      // Keep writeText in the same gesture on browsers without deferred clipboard items.
-      if (expanded.value) element.scrollTop = element.scrollHeight
-      await clipboard.writeText(props.prompt)
+    if (cancelling.value) {
+      await prepare('cancel')
+      cancelling.value = false
+      return
     }
-    if (copy.signal.aborted) return
+    const written = await writePrompt(async () => {
+      const prompt = development ? props.prompt : await prepare(decision.value?.action)
+      if (!prompt || copy.signal.aborted) return
+      privacyOpen.value = false
+      await nextTick()
+      if (copy.signal.aborted) return
+      const atEnd = element.scrollHeight - element.clientHeight - element.scrollTop <= 1
+      if (expanded.value && !atEnd && typeof ClipboardItem !== 'undefined'
+        && typeof navigator.clipboard?.write === 'function' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        await scrollToEnd(element, copy.signal)
+      }
+      else if (expanded.value) element.scrollTop = element.scrollHeight
+      checkExpiry()
+      if (copy.signal.aborted || prompt !== displayed.value) return
+      prepared = true
+      return prompt
+    })
+    if (copy.signal.aborted || !prepared || (!development && !text.value)) return
+    if (!written) throw new Error('CLIPBOARD_DENIED')
     state.value = 'success'
-    resetTimer = setTimeout(() => {
-      state.value = 'idle'
-    }, 2000)
-  } catch {
-    if (copy.signal.aborted) return
-    copy.abort()
-    state.value = 'error'
-  } finally {
-    if (activeCopy === copy) activeCopy = undefined
+    resetTimer = setTimeout(() => { state.value = 'idle' }, 2000)
+  }
+  catch {
+    if (!copy.signal.aborted && prepared) state.value = 'error'
+  }
+  finally {
+    if (activeCopy === copy) {
+      activeCopy = undefined
+      if (state.value === 'copying') state.value = 'idle'
+    }
   }
 }
 
-watch(() => props.prompt, resetPrompt, { flush: 'sync' })
-onBeforeUnmount(resetPrompt)
+function discard() {
+  resetPrompt()
+  reset()
+}
+watch([agent, owner], resetPrompt, { flush: 'sync' })
+watch(text, (value) => {
+  if (!value && state.value !== 'copying') state.value = 'idle'
+})
+onMounted(() => {
+  login?.restore()
+  window.addEventListener('pagehide', discard)
+  window.addEventListener('focus', checkExpiry)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('pagehide', discard)
+  window.removeEventListener('focus', checkExpiry)
+  resetPrompt()
+})
 </script>
 
 <template>
@@ -130,7 +172,7 @@ onBeforeUnmount(resetPrompt)
         <div class="prompt-rim" aria-hidden="true" />
         <div class="prompt-sheen" aria-hidden="true" />
         <span v-if="!expanded" class="prompt-preview">{{ firstLine }}</span>
-        <span v-else class="prompt-heading" aria-hidden="true">Full prompt</span>
+        <span v-else class="prompt-heading" aria-hidden="true">{{ text || development ? 'Full prompt' : 'Prompt preview' }}</span>
         <UButton
           type="button"
           variant="ghost"
@@ -150,7 +192,7 @@ onBeforeUnmount(resetPrompt)
           role="region"
           aria-label="Full prompt"
           tabindex="0"
-        >{{ prompt }}</div>
+        >{{ displayed }}</div>
       </div>
     </div>
     <div class="prompt-controls" data-reveal>
@@ -167,6 +209,8 @@ onBeforeUnmount(resetPrompt)
       </UButton>
       <UModal
         :open="privacyOpen"
+        :dismissible="state !== 'copying'"
+        :close="state !== 'copying'"
         scrollable
         description="CodeToken Wrapped collects and analyzes your AI coding history locally on your device. This includes parsing, cleaning, and aggregating usage data."
         :ui="{
@@ -177,7 +221,7 @@ onBeforeUnmount(resetPrompt)
           description: 'mt-2 text-sm text-neutral-300 min-[360px]:text-[0.9375rem] min-[360px]:leading-relaxed',
           close: 'top-3 end-3 size-10 justify-center rounded-full text-neutral-400 hover:bg-neutral-50/10 hover:text-neutral-50 focus-visible:outline-secondary-200',
           body: 'space-y-5 p-5 text-sm text-neutral-300 max-[360px]:space-y-4 max-[360px]:p-4 min-[360px]:text-[0.9375rem] min-[360px]:leading-relaxed sm:px-7 sm:py-6',
-          footer: 'flex-col-reverse items-stretch gap-2 px-5 pt-0 pb-5 max-[360px]:px-4 max-[360px]:pb-4 min-[440px]:flex-row min-[440px]:gap-3 sm:px-7 sm:pb-7',
+          footer: 'flex-col-reverse flex-wrap items-stretch gap-2 px-5 pt-0 pb-5 max-[360px]:px-4 max-[360px]:pb-4 min-[440px]:flex-row min-[440px]:gap-3 sm:px-7 sm:pb-7',
         }"
         @update:open="setPrivacyOpen"
       >
@@ -205,7 +249,21 @@ onBeforeUnmount(resetPrompt)
           <span class="privacy-title">Your data stays yours.</span>
         </template>
         <template #body>
-          <section>
+          <UiAsyncState :status="busy ? 'loading' : notice ? 'error' : 'ready'" title="Preparing your prompt…">
+            <template #loading><p role="status">Preparing your prompt…</p></template>
+            <template #error><p role="alert" class="text-error-200">{{ notice }}</p></template>
+            <p v-if="cancelling" role="alert">
+              Cancel this pending task and invalidate its prompt? Any late submission will be ignored.
+              Your saved report will stay available.
+            </p>
+            <p v-else-if="decision" role="status">{{ decision.description }}</p>
+            <p v-else-if="!development">
+              Continue to create or reuse a private 2026 task for {{ agent === 'all' ? 'all supported agents' : agent }}.
+              The prompt includes a 30-minute submission credential. Share it only with your trusted agent.
+              Your current report stays available.
+            </p>
+          </UiAsyncState>
+          <section v-if="!decision && !cancelling">
             <h3 class="font-semibold text-neutral-50">What stays on your device:</h3>
             <ul class="mt-2.5 space-y-2">
               <li v-for="item in promptPrivacy.localItems" :key="item.label" class="flex gap-3">
@@ -214,7 +272,7 @@ onBeforeUnmount(resetPrompt)
               </li>
             </ul>
           </section>
-          <section class="border-t border-neutral-50/10 pt-5">
+          <section v-if="!decision && !cancelling" class="border-t border-neutral-50/10 pt-5">
             <h3 class="font-semibold text-neutral-50">What gets uploaded:</h3>
             <p v-for="paragraph in promptPrivacy.uploadNotice" :key="paragraph" class="mt-1">
               {{ paragraph }}
@@ -227,23 +285,34 @@ onBeforeUnmount(resetPrompt)
             color="neutral"
             variant="ghost"
             class="min-h-11 justify-center rounded-full px-5 text-neutral-200 hover:bg-neutral-50/10 focus-visible:outline-secondary-200 min-[440px]:flex-1"
+            :disabled="state === 'copying'"
             @click="close"
           >
-            Cancel
+            {{ decision ? 'Close' : 'Cancel' }}
           </UButton>
           <UButton
+            v-if="decision?.canCancel && !cancelling"
+            color="neutral" variant="ghost" class="justify-center rounded-full text-neutral-200"
+            :disabled="state === 'copying'" @click="cancelling = true"
+          >
+            Cancel task…
+          </UButton>
+          <UButton
+            v-if="!decision || decision.action || cancelling"
             type="button"
             color="neutral"
-            icon="i-lucide-copy"
+            :icon="cancelling ? undefined : 'i-lucide-copy'"
+            :loading="state === 'copying'"
             class="min-h-11 grow justify-center rounded-full bg-neutral-50 px-2.5 font-semibold text-neutral-950 hover:bg-secondary-100 active:bg-secondary-200 focus-visible:outline-secondary-200 focus-visible:outline-offset-3 sm:px-4"
             @click="confirmCopy"
           >
-            I understand &amp; Copy Prompt
+            {{ confirmLabel }}
           </UButton>
         </template>
       </UModal>
     </div>
     <div role="status" aria-atomic="true">
+      <p v-if="notice && !privacyOpen" class="mt-3 text-center font-sans text-sm text-neutral-200">{{ notice }}</p>
       <span v-if="state === 'success'" class="sr-only">Prompt copied.</span>
       <UiAsyncState :status="state === 'error' ? 'error' : 'ready'">
         <template #error>

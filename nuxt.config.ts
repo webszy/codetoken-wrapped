@@ -1,11 +1,21 @@
+import { installModule } from 'nuxt/kit'
 import { removeDevOnlyPages } from './scripts/dev-pages.mjs'
 
-const clerkConfigured = Boolean(process.env.NUXT_PUBLIC_CLERK_PUBLISHABLE_KEY?.trim() && process.env.NUXT_CLERK_SECRET_KEY?.trim())
 const creemPaymentEnabled = process.env.NUXT_CREEM_PAYMENT_ENABLED === 'true'
 export default defineNuxtConfig({
   compatibilityDate: '2026-07-24',
   devtools: { enabled: true },
-  modules: ['@nuxt/eslint', '@nuxt/ui', ...(clerkConfigured ? ['@clerk/nuxt'] : [])],
+  modules: [
+    '@nuxt/eslint', '@nuxt/ui',
+    async (_, nuxt) => {
+      if (nuxt.options.dev) return
+      await installModule('@clerk/nuxt', {
+        signInUrl: '/login', signUpUrl: '/login',
+        signInFallbackRedirectUrl: '/', signUpFallbackRedirectUrl: '/',
+      })
+      nuxt.options.runtimeConfig.public.clerkConfigured = true
+    },
+  ],
   build: { transpile: ['@clerk/nuxt'] },
   css: ['~/assets/css/main.css'],
   hooks: {
@@ -23,8 +33,10 @@ export default defineNuxtConfig({
       siteName: 'CodeToken Wrapped',
       siteUrl: process.env.NODE_ENV === 'development' ? 'http://localhost:3000' : 'https://wrapped.codetoken.cloud',
       siteDescription: 'Discover your year in AI coding with CodeToken Wrapped.',
-      clerkConfigured, creemPaymentEnabled,
-      clerk: { publishableKey: '', signInUrl: '/login', signUpUrl: '/login', signInFallbackRedirectUrl: '/', signUpFallbackRedirectUrl: '/' },
+      // Enable once the owner API and personal report route ship together.
+      reportLinksEnabled: process.env.NUXT_PUBLIC_REPORT_LINKS_ENABLED === 'true',
+      clerkConfigured: false, creemPaymentEnabled,
+      clerk: { publishableKey: '' },
     },
   },
   app: { head: { htmlAttrs: { lang: 'en' }, viewport: 'width=device-width, initial-scale=1' } },
@@ -34,7 +46,8 @@ export default defineNuxtConfig({
   icon: {
     clientBundle: {
       icons: [
-        'lucide:lock-keyhole', 'lucide:sparkles',
+        'lucide:x', 'lucide:lock-keyhole', 'lucide:sparkles', 'lucide:arrow-up-right', 'lucide:chevron-down',
+        'lucide:eye', 'lucide:heart', 'lucide:share-2', 'lucide:link-2-off', 'lucide:loader-circle', 'lucide:circle-alert', 'lucide:check',
         'lucide:shield-check', 'lucide:messages-square', 'lucide:file-code-2', 'lucide:key-round',
       ],
     },

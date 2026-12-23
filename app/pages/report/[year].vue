@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { cardDescription, createReportCard } from '~/utils/report/artwork'
 import { createEnvelopeScene } from '~/utils/report/envelope'
+import type { LetterEdition } from '~/utils/report/letter-book'
 
 definePageMeta({
   layout: 'wrapped',
@@ -10,6 +11,11 @@ definePageMeta({
 })
 
 const year = Number(useRoute().params.year)
+const preview = import.meta.dev && year === 2026
+const { scenario, letter, view } = useRoute().query
+const edition = shallowRef<LetterEdition>()
+const reader = shallowRef<Component>()
+const finished = ref(false)
 const { siteName } = useRuntimeConfig().public
 const title = `来自 ${year} 的一封信`
 const description = `拆开来信，查看 ${siteName} 的 ${year} 年 Codex 年度回顾示例。`
@@ -22,6 +28,8 @@ const cover = useTemplateRef('cover')
 const glove = useTemplateRef('glove')
 const status = ref<'loading' | 'error' | 'ready'>('loading')
 const phase = ref<'closed' | 'opening' | 'open'>('closed')
+const arrival = ref<'pending' | 'home' | 'direct'>('pending')
+const showRain = ref(false)
 const soundOn = ref(true)
 const cardUrl = ref('')
 const notice = ref('')
@@ -46,11 +54,29 @@ function reset() {
 }
 
 onMounted(async () => {
+  // Home links send only their origin. Reloads can retain that referrer.
+  const [navigation] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[]
+  const fromHome = navigation?.type === 'navigate' && document.referrer === location.origin + '/'
+  showRain.value = fromHome && !matchMedia('(prefers-reduced-motion: reduce)').matches
+  arrival.value = showRain.value ? 'home' : 'direct'
   try {
     scene = createEnvelopeScene(root.value!, () => {
       phase.value = 'open'
-      nextTick(() => root.value?.querySelector<HTMLElement>('.repeat')?.focus({ preventScroll: true }))
+      if (!edition.value) nextTick(() => root.value?.querySelector<HTMLElement>('.repeat')?.focus({ preventScroll: true }))
     })
+    // Keep the synthetic edition out of both production builds and the public demo.
+    if (import.meta.dev && preview) {
+      const [{ previewLetter }, component] = await Promise.all([
+        import('~/utils/report/letter-preview'),
+        import('~/components/report/LetterReader.vue'),
+        cover.value?.decode(),
+        glove.value?.decode(),
+      ])
+      if (!scene) return
+      edition.value = previewLetter(scenario ?? letter, view !== 'guest')
+      reader.value = component.default
+      return
+    }
     const [card] = await Promise.all([
       createReportCard(year, siteName),
       cover.value?.decode(),
@@ -73,7 +99,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main ref="root" class="report">
+  <main ref="root" class="report" :data-arrival="arrival" :class="{ proof: preview, reading: preview && phase === 'open', finished }">
     <svg width="0" height="0" aria-hidden="true" class="absolute">
       <defs>
         <clipPath id="envelope-flap" clipPathUnits="objectBoundingBox">
@@ -88,6 +114,12 @@ onBeforeUnmount(() => {
       </defs>
     </svg>
     <canvas aria-hidden="true" class="sky" />
+    <div
+      v-if="showRain" aria-hidden="true" class="code-sky"
+      @animationend.self="showRain = false" @animationcancel.self="showRain = false"
+    >
+      <CyberpunkCodeRain transient />
+    </div>
     <UButton
       class="audio"
       variant="ghost"
@@ -116,7 +148,11 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div class="letter" :aria-hidden="phase !== 'open'">
-        <img v-if="cardUrl" :src="cardUrl" :alt="cardDescription(year)" draggable="false">
+        <component
+          :is="reader" v-if="edition" :edition="edition" :open="phase === 'open'"
+          @ready="status = 'ready'" @error="status = 'error'" @replay="reset" @finish="finished = $event"
+        />
+        <img v-else-if="cardUrl" :src="cardUrl" :alt="cardDescription(year)" draggable="false">
         <div class="shine" />
       </div>
       <div class="pouch" aria-hidden="true">
@@ -147,7 +183,7 @@ onBeforeUnmount(() => {
       </UiAsyncState>
     </div>
 
-    <div v-if="phase === 'open'" class="actions">
+    <div v-if="phase === 'open' && !edition" class="actions">
       <UButton class="repeat" variant="ghost" icon="i-lucide-rotate-ccw" @click="reset">
         再拆一次
       </UButton>

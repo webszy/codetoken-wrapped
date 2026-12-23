@@ -1,0 +1,249 @@
+@font-face {
+  font-family: WrappedMont;
+  src: url(/login/mont-regular.woff) format("woff");
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: WrappedMont;
+  src: url(/login/mont-bold.woff) format("woff");
+  font-weight: 700;
+  font-display: swap;
+}
+
+.wrapped-login {
+  position: relative;
+  isolation: isolate;
+  max-height: inherit;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  padding: 0 30px 22px;
+  border: 1px solid #77799b8a;
+  border-radius: 26px;
+  background:
+    radial-gradient(ellipse at 49% 15%, #25294b66, transparent 53%),
+    radial-gradient(ellipse 78% 54% at 9% 32%, #46357247, transparent 88%),
+    radial-gradient(ellipse 72% 65% at 102% 100%, #35366672, transparent 88%),
+    linear-gradient(155deg, #17182cde, #0e1023ed 66%, #17182dde);
+  box-shadow: inset 0 1px #ede9ff0d, 0 18px 80px #01020f85, 0 2px 5px #0003;
+  backdrop-filter: blur(22px);
+  color: #faf9ff;
+  font-family: WrappedMont, system-ui, sans-serif;
+  text-align: center;
+  color-scheme: dark;
+
+  .dismiss {
+    position: absolute;
+    inset: 6px 7px auto auto;
+    z-index: 4;
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    justify-content: center;
+    color: #bcbcd9;
+    border-radius: var(--radius-full);
+  }
+
+  .dismiss:hover { color: white; background: #ffffff0a; }
+  button:focus-visible { outline: 2px solid #948dff; outline-offset: 3px; }
+
+  .picture {
+    position: relative;
+    display: grid;
+    place-items: center;
+    height: 195px;
+    pointer-events: none;
+  }
+
+  .picture::before {
+    content: "";
+    position: absolute;
+    inset: 2% -6%;
+    background: radial-gradient(ellipse 52% 48% at 48% 52%, #695ed74a, #3c3d9d4a 59%, transparent);
+  }
+
+  .letter {
+    width: min(306px, 105%);
+    aspect-ratio: 640 / 390;
+    background: url(/login/envelope.webp) center / cover no-repeat;
+    mask-image: radial-gradient(ellipse 50% 53%, black 83%, transparent);
+    animation: wrapped-letter-lift 6s ease-in-out infinite;
+  }
+
+  .spark {
+    position: absolute;
+    width: 10px;
+    aspect-ratio: 1;
+    background: #ffdf9b;
+    clip-path: polygon(49% 0, 57% 42%, 100% 50%, 57% 58%, 50% 100%, 42% 58%, 0 50%, 42% 42%);
+    animation: wrapped-glitter 3.3s infinite ease-in-out;
+  }
+
+  .spark:first-of-type { left: 16%; top: 39%; }
+  .spark:nth-of-type(2) { right: 17%; top: 80%; animation-delay: -2.1s; }
+  .spark:last-of-type { right: 28%; top: 18%; width: 6px; animation-delay: -1s; }
+
+  h2 {
+    font-size: clamp(21px, 6.6vw, 28px);
+    font-weight: 700;
+    line-height: 1.29;
+    letter-spacing: -.032em;
+  }
+
+  .subtitle {
+    color: #bcbcd9;
+    line-height: 1.5;
+    font-size: clamp(13px, 3.6vw, 15px);
+    margin-top: 3px;
+    letter-spacing: -.012em;
+  }
+
+  /* Keep Clerk in control of provider actions, errors and subsequent verification steps. */
+  .cl-rootBox, .cl-cardBox { width: 100%; max-width: 100%; }
+  .cl-cardBox, .cl-card { background: transparent; box-shadow: none; border: 0; }
+  .cl-cardBox { overflow: visible; }
+  .cl-card { padding: 32px 0 0; }
+  .cl-signIn-start.cl-card { padding: 0; }
+  .cl-signIn-start .cl-header { display: none; }
+  .cl-footer { background: transparent; border: 0; box-shadow: none; padding: 0; }
+  .cl-footerItem { padding: 12px 0 0; }
+  &:has(.cl-cardBox:not(.cl-signIn-start)) .intro { display: none; }
+
+  .providers, .cl-socialButtons {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-flow: row;
+    gap: 12px;
+    margin-top: 24px;
+  }
+
+  .provider, .cl-socialButtonsBlockButton {
+    width: 100%;
+    height: 50px;
+    padding: 0;
+    border-radius: 15px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font: 700 15px WrappedMont, system-ui, sans-serif;
+    letter-spacing: -.02em;
+    gap: 13px;
+    position: relative;
+    transition: transform .16s, background .16s, box-shadow .16s;
+  }
+
+  .cl-socialButtonsBlockButtonText { font: inherit; letter-spacing: inherit; color: inherit; }
+  .cl-socialButtonsBlockButton span:has(> .cl-socialButtonsProviderIcon) { gap: 13px; }
+  .cl-socialButtonsProviderIcon, :is(.google, .github)::before {
+    content: "";
+    width: 24px;
+    height: 24px;
+    flex: none;
+    background: center / contain no-repeat;
+    mask: none;
+  }
+
+  .google::before, .cl-socialButtonsProviderIcon__google { background-image: url(/login/google.svg); }
+  .github::before, .cl-socialButtonsProviderIcon__github { background-image: url(/login/github.svg); }
+
+  .google, .back, .cl-socialButtonsBlockButton__google {
+    order: -1;
+    color: #101014;
+    background: white;
+    border: 0;
+    box-shadow: 0 1px 3px #fff2;
+  }
+
+  .github, .cl-socialButtonsBlockButton__github {
+    color: #faf9ff;
+    background: linear-gradient(105deg, #ffffff18, #ffffff0a);
+    border: 1px solid #a4a6bc;
+    box-shadow: inset 0 0 1px #fff6;
+  }
+
+  :is(.google, .back, .cl-socialButtonsBlockButton__google):hover { background: #f3f4ff; }
+  :is(.github, .cl-socialButtonsBlockButton__github):hover { background: #ffffff1c; }
+  :is(.provider, .cl-socialButtonsBlockButton):hover:not(:disabled) {
+    transform: translateY(-1.5px);
+    box-shadow: 0 6px 20px #06061560;
+  }
+  :is(.provider, .cl-socialButtonsBlockButton):active:not(:disabled) { transform: scale(.985); }
+
+  .notice {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12.5px;
+    letter-spacing: -.012em;
+    line-height: 1.5;
+    gap: 8px;
+    color: #cac9df;
+    margin-top: 22px;
+  }
+
+  .privacy {
+    display: flex;
+    width: fit-content;
+    color: #bdb9e5;
+    font-size: 13px;
+    font-weight: 400;
+    padding: 11px 0;
+    margin: 0 auto -11px;
+    text-decoration: none;
+    line-height: 23px;
+  }
+
+  .privacy:hover { color: white; }
+  .policy { padding: 49px 0 5px; text-align: left; }
+  .policy h2 { font-size: 23px; margin-bottom: 20px; }
+  .policy h3 { font-size: 14px; font-weight: 700; }
+  .policy p { font-size: 14px; line-height: 1.7; color: #cdcfe8; margin-bottom: 16px; }
+  .back { margin-top: 12px; }
+  &:has(.cl-footerItem) .notice { margin-top: 4px; }
+
+  @media (max-width: 460px) {
+    padding: 0 20px 20px;
+    border-radius: 22px;
+    .picture { height: clamp(148px, 44vw, 183px); }
+    .provider, .cl-socialButtonsBlockButton { font-size: 14px; }
+    .notice { font-size: clamp(10.5px, 3.1vw, 12.5px); gap: 6px; }
+  }
+
+  @media (max-height: 535px) {
+    padding-bottom: 14px;
+    .picture { height: 119px; }
+    .letter { width: 190px; }
+    .providers, .cl-socialButtons { margin-top: 15px; gap: 9px; }
+    .provider, .cl-socialButtonsBlockButton { height: 45px; }
+    .notice { margin-top: 14px; }
+  }
+
+  @media (max-height: 405px) {
+    .picture { height: 74px; }
+    .letter { width: 120px; }
+    h2 { font-size: 22px; }
+    .providers, .cl-socialButtons { margin-top: 10px; }
+    .provider, .cl-socialButtonsBlockButton { height: 40px; }
+    .notice { margin-top: 6px; }
+    .privacy { padding-block: 7px 14px; margin-bottom: -14px; }
+    .privacy:focus-visible { outline-offset: -2px; }
+    .subtitle { font-size: 13px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .letter, .spark { animation: none; }
+    .provider, .cl-socialButtonsBlockButton { transition: none; }
+  }
+}
+
+@keyframes wrapped-letter-lift {
+  0%, 100% { transform: translateY(2px) rotate(-.6deg); }
+  50% { transform: translateY(-3px) rotate(.5deg); }
+}
+
+@keyframes wrapped-glitter {
+  0%, 100% { opacity: .18; transform: scale(.65); }
+  45% { opacity: 1; transform: scale(1); }
+}

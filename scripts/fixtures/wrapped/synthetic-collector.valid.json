@@ -7,7 +7,7 @@
     "collectedAt": "2026-12-20T00:00:00.000Z",
     "generatedAt": "2026-12-20T00:00:00.000Z",
     "timeZone": "UTC",
-    "collectorVersion": "1.0.0",
+    "collectorVersion": "1.1.0",
     "scope": "current_device_available_history"
   },
   "selection": {
@@ -87,7 +87,7 @@
       },
       {
         "agentId": "grok-cli",
-        "adapterVersion": "1.0.0",
+        "adapterVersion": "1.0.1",
         "sources": [],
         "status": "not_detected",
         "firstRecordAt": null,
@@ -105,7 +105,7 @@
       },
       {
         "agentId": "antigravity-cli",
-        "adapterVersion": "1.0.0",
+        "adapterVersion": "1.0.1",
         "sources": [],
         "status": "not_detected",
         "firstRecordAt": null,
@@ -123,7 +123,7 @@
       },
       {
         "agentId": "antigravity-ide",
-        "adapterVersion": "1.0.0",
+        "adapterVersion": "1.0.1",
         "sources": [],
         "status": "not_detected",
         "firstRecordAt": null,

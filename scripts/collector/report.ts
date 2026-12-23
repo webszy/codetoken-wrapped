@@ -5,7 +5,7 @@ import { dispatch } from './dispatch.ts'
 import type { Choice } from './dispatch.ts'
 import type { Options } from './local.ts'
 
-export const collectorVersion = '1.0.0'
+export const collectorVersion = '1.1.0'
 
 /** The only serializable business output. Never spread a local record here. */
 export async function collectReport(choice: Choice, options: Options = {}) {

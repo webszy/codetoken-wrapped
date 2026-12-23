@@ -30,7 +30,33 @@ node --input-type=module -e 'import{writeFileSync}from"node:fs";import{createHas
 
 Follow the verified guide. Use its exact extractor to programmatically copy the complete embedded Collector v${collectorVersion} and verify its SHA-256 against ${collectorDigest}. Never rewrite, simplify, repair or replace it.
 
-Run node --disable-warning=ExperimentalWarning wrapped.mjs --agent ${target.parameter} --year ${reportYear} > report.json in the same directory using my device's time zone. Keep the V1 JSON local. Show only a brief verified summary and coverage gaps in my language. If the environment, download, integrity check or validation fails, stop and explain. If there is no usable history, say so. Never estimate usage.
+Run node --disable-warning=ExperimentalWarning wrapped.mjs --agent ${target.parameter} --year ${reportYear} > report.json in the same directory using my device's time zone. Keep the V1 JSON local. On REPORT_TOO_LARGE (over 110000 UTF-8 bytes), preserve the complete file, explain and stop. Show only a brief verified summary and coverage gaps in my language. If the environment, download, integrity check or validation fails, stop and explain. If there is no usable history, say so. Never estimate usage.
 
 Do not upload anything, send logs or results to external services, install packages, use administrator privileges, change history or expose prompts, paths, credentials or raw IDs.`
+}
+
+export const wrappedOrigin = 'https://wrapped.codetoken.cloud'
+
+export interface PromptTicket {
+  taskId: string
+  agent: RainAgent
+  year: number
+  expiresAt: string
+  submissionToken: string
+}
+
+export function createTaskPrompt(agent: RainAgent, ticket: PromptTicket) {
+  if (ticket.agent !== agent || ticket.year !== reportYear
+    || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(ticket.taskId)
+    || !/^ctw1_[a-f0-9]{64}$/.test(ticket.submissionToken)
+    || !Number.isFinite(Date.parse(ticket.expiresAt)) || Date.parse(ticket.expiresAt) <= Date.now()) {
+    throw new Error('INVALID_PROMPT_TICKET')
+  }
+  return `${createWrappedPrompt(wrappedOrigin, agent)}
+
+Private task details for reference only. Stop after the local summary. Do not contact the submission endpoint or use, save, print or share the credential.
+Task ID: ${ticket.taskId}
+Submission endpoint: ${wrappedOrigin}/api/report-tasks/${ticket.taskId}/submit
+Expires at (UTC): ${new Date(ticket.expiresAt).toISOString()}
+Submission credential: ${ticket.submissionToken}`
 }

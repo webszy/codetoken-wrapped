@@ -13,7 +13,7 @@ export const promptPrivacy = {
   localItems: [
     { icon: 'i-lucide-messages-square', label: 'Your conversations and prompts' },
     { icon: 'i-lucide-file-code-2', label: 'Your source code and files' },
-    { icon: 'i-lucide-key-round', label: 'Your credentials and raw activity logs' },
+    { icon: 'i-lucide-key-round', label: 'Your sign-in credentials and raw activity logs' },
   ],
   uploadNotice: uploadNotices.local,
 }
