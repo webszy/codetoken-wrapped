@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useReportLetters } from '~/composables/useReportLetters'
 import { numberLabel } from '~/utils/report/annual-print'
 import { observationAt, part } from '~/utils/report/habits-print'
 import LetterCollection from './LetterCollection.vue'
@@ -10,12 +11,17 @@ import { prepareBook, type LetterEdition } from '~/utils/report/letter-book'
 
 const props = defineProps<{ edition: LetterEdition, open: boolean }>()
 const emit = defineEmits<{ ready: [], error: [], replay: [], finish: [value: boolean] }>()
-const { report, nickname, inbox } = props.edition
+const { report, nickname, inbox, owner } = props.edition
 const collecting = ref(false)
+const collection = owner ? useReportLetters(owner, report, collecting) : undefined
+if (collection) watch(collection.readOnly, (locked) => {
+  if (locked) collecting.value = false
+})
 const measure = useTemplateRef('measure')
 const { writingNow, paused, mount, skip, pause, turn, reset, reflow } = useLetterPlayback()
 const book = shallowRef<Awaited<ReturnType<typeof prepareBook>>>()
 const letters = computed(() => book.value?.letters ?? [])
+const received = computed(() => collection?.latest.value?.letters ?? letters.value)
 const page = ref(1)
 const leaf = computed(() => book.value?.pages[page.value - 3])
 const introduction = ref(true)
@@ -34,6 +40,23 @@ const failed = ref(false)
 const navigation = useTemplateRef('navigation')
 const observation = shallowRef<ReturnType<typeof observationAt>>()
 const folio = (n: number) => String(n).padStart(2, '0')
+
+// Live arrivals can change the inbox and the next export, never the current page order.
+function updatedBook() {
+  const current = book.value
+  const latest = collection?.latest.value
+  if (!current || !latest || current.letters === latest.letters) return current
+  return current.layout(latest.letters, measure.value!.clientWidth)
+}
+
+if (collection) watch(collection.latest, () => {
+  if (!props.open && book.value) book.value = updatedBook()
+})
+
+function replay() {
+  emit('replay')
+  void collection?.refresh()
+}
 
 function move(direction: number) {
   if (!props.open || dialog.value || collecting.value || turning.value) return
@@ -71,7 +94,7 @@ function receive(id: Companion) {
 let size = 0
 function resize() {
   const width = measure.value?.clientWidth
-  if (!width || !book.value || readingSize(width) === size || turning.value) return
+  if (!width || !book.value || readingSize(width) === size || turning.value || (owner && writingNow.value)) return
   size = readingSize(width)
   const nextBook = book.value.layout(letters.value, width)
   const target = last.value ? nextBook.titles.length : leaf.value ? locateLeaf(nextBook.pages, leaf.value) : page.value
@@ -138,9 +161,16 @@ async function downloadAnnual() {
   const job = new AbortController()
   printJob = job
   try {
+    // A requested annual download needs all saved letters, including deliveries
+    // since the last inbox check. Never change the pages under the reader.
+    if (collection && received.value.length < report.companions.length && !await collection.refresh()) {
+      if (!job.signal.aborted) exportError.value = 'Could not verify all letters. Please retry the download.'
+      return
+    }
+    job.signal.throwIfAborted()
     const logo = new Image()
     logo.src = '/codetoken-logo.svg'
-    await book.value.downloadAnnual({
+    await updatedBook()!.downloadAnnual({
       signal: job.signal,
       brand: { name: siteName, website: 'wrapped.codetoken.cloud', logo },
       onProgress: value => progress.value = value,
@@ -171,6 +201,7 @@ watch(collecting, (open) => {
   if (resumeOnClose && !turning.value && writingNow.value && open !== paused.value) pause()
 })
 watch(turning, busy => !busy && resize())
+if (owner) watch(writingNow, writing => !writing && !turning.value && resize())
 watch(finished, value => emit('finish', value))
 watch(() => props.open, (open) => {
   if (open) nextTick(() => navigation.value?.focus({ preventScroll: true }))
@@ -182,18 +213,31 @@ watch(() => props.open, (open) => {
     observation.value = undefined
     turning.value = false
     closeDialog()
+    book.value = updatedBook()
     reset()
   }
 })
 
 let observer: ResizeObserver | undefined
 let disposed = false
+let preparationTimer: ReturnType<typeof setTimeout> | undefined
+
 onMounted(async () => {
   try {
     const width = measure.value!.clientWidth
     size = readingSize(width)
-    book.value = await prepareBook(props.edition, width)
+    const prepared = await prepareBook(props.edition, width)
+    // Give the single initial read a brief head start on reduced-motion opens.
+    // Slow or unavailable letters never hold the report beyond this bound.
+    if (collection && collection.loading.value && !disposed) {
+      await Promise.race([collection.initial, new Promise<void>((resolve) => {
+        preparationTimer = setTimeout(resolve, 1200)
+      })])
+      clearTimeout(preparationTimer)
+    }
     if (disposed) return
+    book.value = prepared
+    book.value = updatedBook()!
     mount(book.value)
     observer = new ResizeObserver(resize)
     observer.observe(measure.value!)
@@ -201,11 +245,12 @@ onMounted(async () => {
     emit('ready')
   }
   catch {
-    emit('error')
+    if (!disposed) emit('error')
   }
 })
 onBeforeUnmount(() => {
   disposed = true
+  clearTimeout(preparationTimer)
   printJob?.abort()
   observer?.disconnect()
   window.removeEventListener('keydown', keys)
@@ -245,26 +290,27 @@ onBeforeUnmount(() => {
           Preview level {{ report.identity.level }}, {{ report.identity.title }}.
           {{ report.identity.badges.join(', ') }}.
         </template>
+        <template v-else-if="report.personal">Level, title and badges not rated.</template>
       </p>
       <p v-else-if="page === 2">{{ report.habit }} Open token details for counts, coverage and peak values.</p>
-      <p v-else-if="leaf" :lang="/\p{Script=Han}/u.test(leaf.letter.message) ? 'zh-CN' : 'en'">
-        {{ leaf.lines.join(' ') }}
+      <p v-else-if="leaf" :lang="leaf.letter.language || (/\p{Script=Han}/u.test(leaf.letter.message) ? 'zh-CN' : 'en')">
+        {{ report.personal ? leaf.letter.message : leaf.lines.join(' ') }}
         <template v-if="leaf.index + 1 === leaf.count">Signed by {{ companionsById[leaf.letter.agent].name }}, {{ leaf.letter.date }}.</template>
       </p>
       <p v-else-if="last">{{ report.year }} Leaderboard · Coming Soon</p>
     </div>
   </article>
   <Teleport v-if="open && book" to=".report">
-    <template v-if="inbox">
+    <template v-if="inbox || (collection && !collection.readOnly.value && report.companions.length)">
       <UButton
         class="inbox" variant="ghost" icon="i-lucide-mail-open" :disabled="turning"
-        :aria-label="'Collect letters, ' + letters.length + ' of ' + report.companions.length + ' received'"
+        :aria-label="'Collect letters, ' + received.length + ' of ' + report.companions.length + ' received'"
         title="Collect letters" @click="collecting = true"
       >
-        <span>Letters &nbsp; {{ letters.length }} / {{ report.companions.length }}</span>
+        <span>Letters &nbsp; {{ received.length }} / {{ report.companions.length }}</span>
       </UButton>
       <LetterCollection
-        v-model:open="collecting" :companions="report.companions" :letters="letters" :year="report.year"
+        v-model:open="collecting" :collection="collection" :companions="report.companions" :letters="letters" :year="report.year"
         @receive="receive" @read="read"
       />
     </template>
@@ -277,7 +323,7 @@ onBeforeUnmount(() => {
           <svg viewBox="0 0 34 14" aria-hidden="true"><path d="M32 7H2M10 1Q7 5 2 7Q7 9 10 13" /></svg>
         </UButton>
         <div class="folio" aria-live="polite" aria-atomic="true">
-          <span>{{ folio(page) }}</span><i aria-hidden="true" /><span>{{ folio(total) }}</span>
+          <span>{{ report.personal && last ? 'End' : folio(page) }}</span><i aria-hidden="true" /><span>{{ folio(book.sheets) }}</span>
           <span class="sr-only">{{ book.titles[page - 1] }}</span>
         </div>
         <UButton variant="ghost" class="step" aria-label="Next page" title="Next page" :disabled="last" @click="move(1)">
@@ -285,7 +331,7 @@ onBeforeUnmount(() => {
         </UButton>
         <UButton
           v-if="!finished" variant="ghost" class="utility replay" aria-label="Replay" title="Replay"
-          icon="i-lucide-rotate-ccw" @click="emit('replay')"
+          icon="i-lucide-rotate-ccw" @click="replay"
         />
         <template v-if="writingNow">
           <UButton
@@ -306,19 +352,19 @@ onBeforeUnmount(() => {
 
       <div v-if="finished" class="closing">
         <div class="choices">
-          <UButton variant="ghost" icon="i-lucide-heart" disabled title="Unavailable in this preview">Like</UButton>
-          <UButton variant="ghost" icon="i-lucide-share" disabled title="Unavailable in this preview">Share</UButton>
+          <UButton v-if="!report.personal" variant="ghost" icon="i-lucide-heart" disabled title="Unavailable in this preview">Like</UButton>
+          <UButton v-if="!report.personal" variant="ghost" icon="i-lucide-share" disabled title="Unavailable in this preview">Share</UButton>
           <UButton variant="ghost" icon="i-lucide-download" :disabled="exporting || turning" @click="downloadAnnual">Download</UButton>
-          <UButton variant="ghost" icon="i-lucide-rotate-ccw" @click="emit('replay')">Replay</UButton>
+          <UButton variant="ghost" icon="i-lucide-rotate-ccw" @click="replay">Replay</UButton>
         </div>
-        <p class="pending">Like and Share are unavailable in this preview.</p>
-        <UButton to="/" variant="ghost" class="create" trailing-icon="i-lucide-arrow-up-right">Create Your Wrapped</UButton>
+        <p v-if="!report.personal" class="pending">Like and Share are unavailable in this preview.</p>
+        <UButton to="/" variant="ghost" class="create" trailing-icon="i-lucide-arrow-up-right">{{ report.personal ? 'Back home' : 'Create Your Wrapped' }}</UButton>
       </div>
     </div>
     <UModal
       :open="dialog !== null && dialog !== 'annual'"
       :title="dialog === 'details' ? 'Your Coding Habits' : 'Download a keepsake'"
-      :description="dialog === 'details' ? 'Token counts in ' + report.timeZone + '. Each share uses the known tokens in that category.' : 'Save a page as a 1600 × 2000 PNG with the preview mark.'"
+      :description="dialog === 'details' ? 'Token counts in ' + report.timeZone + '. Each share uses the known tokens in that category.' : report.personal ? 'Save a page as a 1600 × 2000 PNG.' : 'Save a page as a 1600 × 2000 PNG with the preview mark.'"
       :ui="{ overlay: 'print-veil', content: 'print-dialog', title: 'text-inherit font-normal text-2xl', description: 'text-inherit opacity-80', close: 'text-inherit' }"
       @update:open="!$event && closeDialog()"
     >
@@ -326,7 +372,7 @@ onBeforeUnmount(() => {
         <LetterLedger v-if="dialog === 'details'" :report="report" />
         <div v-else class="exports">
           <UButton
-            v-for="(title, index) in book.titles" :key="index" :disabled="exporting" variant="ghost"
+            v-for="(title, index) in book.titles.slice(0, book.sheets)" :key="index" :disabled="exporting" variant="ghost"
             trailing-icon="i-lucide-download" @click="download(index + 1)"
           >
             {{ folio(index + 1) }} · {{ title }}

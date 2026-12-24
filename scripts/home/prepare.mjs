@@ -30,6 +30,7 @@ assert.equal(config.name, 'codetoken-wrapped')
 assert.equal(config.keep_vars, true, 'Preserve dashboard bindings')
 assert.equal(config.routes[0].pattern, 'wrapped.codetoken.cloud')
 await findPromptChunk([skillDigest, collectorDigest, skillVersion, collectorVersion, skillPath], source)
+await findPromptChunk(['X-Letter-Confirmed', 'submitLetter', '/api/letter-tasks/', 'Letter task only'], source)
 const collectionFiles = ['skill.md', 'collector/spec.md', 'collector/report-v1.schema.json']
 for (const name of collectionFiles) {
   assert.deepEqual(await readFile(new URL(name, source)), await readFile(new URL('../../public/' + name, import.meta.url)))
@@ -43,7 +44,7 @@ const files = [
   'report/noto-serif.woff2', 'report/cormorant.woff2', 'report/cormorant-italic.woff2',
 ]
 for (const [directory, pattern] of [
-  ['_nuxt', /^[\w./-]+\.(js|css|json)$/],
+  ['_nuxt', /^(?:[\w./-]+\.(?:js|css|json)|caveat\.[\w-]+\.ttf|observatory\.[\w-]+\.webp)$/],
   ['aster', /^[\w-]+\.woff2$/],
   ['creator-projects', /^[\w-]+\.(webp|svg)$/],
 ]) {
@@ -61,7 +62,7 @@ let accountIncluded = false
 let userButtonIncluded = false
 for (const path of files) {
   const contents = await readFile(new URL(path, source))
-  if (/sk_(live|test)_|CLERK_SECRET_KEY|ctw1_[a-f0-9]{64}/.test(contents.toString('latin1'))) {
+  if (/sk_(live|test)_|CLERK_SECRET_KEY|ct[wl]1_[a-f0-9]{64}/.test(contents.toString('latin1'))) {
     throw new Error('Possible private credential in ' + path)
   }
   if (path.endsWith('.js') && contents.includes('mountSignIn')) signInIncluded = true

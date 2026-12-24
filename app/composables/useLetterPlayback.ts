@@ -1,3 +1,4 @@
+import { takeWritingPass } from '~/utils/report/letter-plan'
 import { createInk } from '~/utils/report/ink'
 import type { prepareBook } from '~/utils/report/letter-book'
 
@@ -84,14 +85,9 @@ export function useLetterPlayback() {
     duration = book.paint(page, sheet.value!, writing.value!, ink)
     // A signature belongs to its writer, even when rotation changes the page count.
     const leaf = book.pages[page - 3]
-    const cues: string[] = []
-    if (leaf) {
-      if (leaf.mode === 'first' || leaf.mode === 'only') cues.push('body')
-      if (leaf.mode === 'last' || leaf.mode === 'only') cues.push(leaf.letter.agent)
-    }
-    writingNow.value = !!duration && !motion.matches && cues.every(cue => !shown.has(cue))
+    const fresh = takeWritingPass(shown, book.personal, page, leaf)
+    writingNow.value = !!duration && !motion.matches && fresh
     if (leaf) ink.render(writingNow.value ? 0 : duration)
-    for (const cue of cues) shown.add(cue)
     schedule()
   }
 

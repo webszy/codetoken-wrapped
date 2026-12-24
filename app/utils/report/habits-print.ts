@@ -6,8 +6,9 @@ const percent = new Intl.NumberFormat('en', { style: 'percent', maximumFractionD
 
 export function part(point: LetterPoint) {
   if (point.value === null) return '—'
-  if (point.share === null) return '0'
+  if (point.share === null) return point.value === 0 ? '0' : '—'
   if (point.share > 0 && point.share < .001) return '<0.1%'
+  if (point.share > .999 && point.share < 1) return '>99.9%'
   return percent.format(point.share)
 }
 
@@ -18,7 +19,7 @@ function peak(series: LetterSeries, suffix = '') {
 }
 
 function maxValue(series: LetterSeries) {
-  return series.peaks[0]?.value ?? 1
+  return Math.max(0, ...series.points.map(point => point.value ?? 0)) || 1
 }
 
 function breakdown(p: Print, title: string, series: LetterSeries, x: number) {
@@ -74,7 +75,8 @@ function clock(p: Print, hours: LetterSeries, x: number, y: number) {
 function weekdays(p: Print, series: LetterSeries) {
   const highest = maxValue(series)
   const { label, line, star } = p
-  label('By weekday', 580, 402, 32, gold, 'ReportItalic')
+  const average = series.points[0]?.sampleDays !== undefined
+  label(average ? 'Weekday · daily avg' : 'By weekday', 580, 402, 32, gold, 'ReportItalic', 0, 303)
   for (const y of [457, 513, 569]) line(427, y, 733, y, '#edcc8955')
   series.points.forEach((point, i) => {
     const x = 445 + i * 45
@@ -95,7 +97,10 @@ function weekdays(p: Print, series: LetterSeries) {
     label(point.label, x, 599, 24, high ? gold : cream, 'ReportSerif', 0, 40)
   })
   const best = series.peaks[0]
-  label(best ? peak(series) + '   ·   ' + part(best) + ' of tokens' : 'No peak recorded', 580, 640, 28, cream, 'ReportItalic')
+  const caption = best && (average
+    ? peak(series) + ' · ' + (best.value! < .1 ? '<0.1' : compact.format(best.value!)) + ' / day'
+    : peak(series) + '   ·   ' + part(best) + ' of tokens')
+  label(caption ?? 'No peak recorded', 580, 640, 28, cream, 'ReportItalic', 0, 310)
 }
 
 function monthly(p: Print, series: LetterSeries) {
@@ -103,7 +108,7 @@ function monthly(p: Print, series: LetterSeries) {
   const high = series.peaks[0]
   const max = maxValue(series)
   const floor = 775
-  label('By month', 73, 696, 32, gold, 'ReportItalic', 0, 180, 'left')
+  label(series.points[0]?.monthState ? 'Observed by month' : 'By month', 73, 696, 32, gold, 'ReportItalic', 0, 180, 'left')
   label(high ? peak(series) + '   ·   ' + compact.format(max) + ' tokens' : 'No peak recorded', 729, 696, 28, cream, 'ReportItalic', 0, 350, 'right')
   line(70, floor, 730, floor, '#e8c98065')
   const dots = series.points.map((point, i) => ({
@@ -124,7 +129,8 @@ function monthly(p: Print, series: LetterSeries) {
   })
   dots.forEach(({ x, y, point }) => {
     const top = series.peaks.includes(point)
-    if (point.value === null) label('—', x, y - 9, 19, blue)
+    if (point.value === null) label(point.monthState === 'future' ? '…' : '—', x, y - 9, 19, blue)
+    else if (point.value === 0 && point.monthState) label('0', x, y - 9, 19, blue)
     else if (top) {
       p.wash(x, y, 26, '#ffcb74a0')
       star(x, y, 10)
@@ -160,7 +166,7 @@ export function habitsPrint(p: Print, data: LetterData) {
   weekdays(p, week)
   monthly(p, months)
   const gaps = Object.keys(data.unattributed)
-  const coverage = [partial ? 'Partial data' : 'Tokens', data.timeZone]
+  const coverage = [partial ? (data.personal ? 'Partial · observed tokens' : 'Partial data') : 'Tokens', data.timeZone]
   if (limited) coverage.push('Top four')
   if (gaps.length) coverage.push('Unattributed ' + gaps.join(' / '))
   label(coverage.join('   ·   '), 400, 845, 20, gold, 'Georgia', 1.6, 652)
@@ -177,7 +183,9 @@ export function observationAt(data: LetterData, x: number, y: number) {
   function pick(series: LetterSeries, index: number) {
     const point = series.points[index]
     if (!point) return
-    const label = point.label + (series === data.hours ? ':00 ' + data.timeZone : '')
+    let label = point.label + (series === data.hours ? ':00 ' + data.timeZone : '')
+    if (point.monthState) label += ' · ' + point.monthState
+    else if (point.sampleDays !== undefined) label += ' · daily avg (' + point.sampleDays + ' days)'
     return { label, point, partial: series.partial }
   }
   if (x < 48 || x > 752) return

@@ -1,18 +1,24 @@
 import { drizzle } from 'drizzle-orm/d1'
 import { z } from 'zod'
-import { collection, createLetterTask, renewLetterTask } from '../../letters/owner'
-import { products } from '../../letters/scope'
-import { agents } from '../database/schema'
-import { cancelTask, createTask, getTask, reissueToken } from './report-tasks'
+import { collection, createLetterTask, renewLetterTask } from '../../letters/owner.ts'
+import { products } from '../../letters/scope.ts'
+import { agents } from '../database/schema.ts'
+import { reportHistory, reportOverview } from './report-access.ts'
+import { getReportBody } from './report-body.ts'
+import { cancelTask, createTask, getTask, reissueToken } from './report-tasks.ts'
 
 const createBody = z.strictObject({ agent: z.enum(agents) })
 const renewBody = z.strictObject({ tokenVersion: z.int().positive() })
 
 const letterBody = z.strictObject({ version: z.int().positive(), agent: z.enum(products) })
-type Action = 'create' | 'status' | 'reissue' | 'letters' | 'createLetter' | 'renewLetter' | 'replaceLetter' | 'cancel'
+function positiveId(value: string) {
+  return /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value))
+}
+
+type Action = 'overview' | 'history' | 'report' | 'create' | 'status' | 'reissue' | 'letters' | 'createLetter' | 'renewLetter' | 'replaceLetter' | 'cancel'
 
 export function taskEndpoint(action: Action) {
-  const readOnly = action === 'status' || action === 'letters'
+  const readOnly = ['overview', 'history', 'report', 'status', 'letters'].includes(action)
   return defineEventHandler(async (event) => {
     setResponseHeader(event, 'Cache-Control', 'private, no-store')
     setResponseHeader(event, 'Referrer-Policy', 'no-referrer')
@@ -26,7 +32,7 @@ export function taskEndpoint(action: Action) {
       if (!auth?.isAuthenticated || !auth.userId) return failure(401, 'UNAUTHORIZED')
       if (event.path.includes('?')) return failure(400, 'INVALID_REQUEST')
       const id = getRouterParam(event, 'id') ?? ''
-      if (action !== 'create' && !z.uuidv4().safeParse(id).success) return failure(404, 'NOT_FOUND')
+      if (action !== 'create' && action !== 'overview' && !z.uuidv4().safeParse(id).success) return failure(404, 'NOT_FOUND')
 
       let body: unknown
       if (!readOnly) {
@@ -53,8 +59,33 @@ export function taskEndpoint(action: Action) {
       }
       const binding = event.context.cloudflare?.env?.WRAPPED_DB
       if (!binding?.batch || !binding.prepare) return failure(503, 'SERVICE_UNAVAILABLE')
+      if (action === 'overview') {
+        return { success: true, data: await reportOverview(binding, auth.userId) }
+      }
+      if (action === 'history') {
+        const before = getRequestHeader(event, 'x-before-version')
+        if (before !== undefined && !positiveId(before)) return failure(400, 'INVALID_REQUEST')
+        const data = await reportHistory(binding, auth.userId, id, before === undefined ? undefined : Number(before))
+        return data ? { success: true, data } : failure(404, 'NOT_FOUND')
+      }
+      if (action === 'report') {
+        const taskId = getRequestHeader(event, 'x-report-task') ?? ''
+        const rawVersion = getRouterParam(event, 'version') ?? ''
+        const version = Number(rawVersion)
+        if (!z.uuidv4().safeParse(taskId).success || !positiveId(rawVersion)) {
+          return failure(404, 'NOT_FOUND')
+        }
+        const saved = getRequestHeader(event, 'x-report-view') === 'saved'
+        const data = await getReportBody(binding, auth.userId, id, version, taskId, saved)
+        return data ? { success: true, data } : failure(404, 'NOT_FOUND')
+      }
       if (action === 'letters') {
-        const data = await collection(binding, auth.userId, id)
+        const version = getRequestHeader(event, 'x-report-version')
+        const taskId = getRequestHeader(event, 'x-report-task')
+        if ((version !== undefined || taskId !== undefined)
+          && (!positiveId(version ?? '') || !z.uuidv4().safeParse(taskId).success)) return failure(404, 'NOT_FOUND')
+        const saved = version && taskId ? { version: Number(version), taskId } : undefined
+        const data = await collection(binding, auth.userId, id, saved)
         return data ? { success: true, data } : failure(404, 'NOT_FOUND')
       }
       if (action === 'createLetter') {

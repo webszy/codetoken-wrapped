@@ -58,7 +58,10 @@ export default defineNuxtConfig({
     provider: 'none',
     fallbackToApi: false,
     clientBundle: {
-      icons: [...(icons || []), 'lucide:external-link', 'lucide:download', 'lucide:rotate-ccw'],
+      icons: [
+        ...(icons || []), 'lucide:external-link', 'lucide:download', 'lucide:rotate-ccw',
+        'lucide:mail-open', 'lucide:play', 'lucide:pause', 'lucide:arrow-right', 'lucide:copy',
+      ],
     },
   },
   app: project.app,

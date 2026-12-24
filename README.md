@@ -4,6 +4,12 @@
 
 首页 Prompt 优先使用 [Skill](https://wrapped.codetoken.cloud/skill.md) 中的官方 Collector。缺少兼容 Node 或所选格式确实不受支持时，执行 Agent 可根据[公开采集规范](https://wrapped.codetoken.cloud/collector/spec.md)和 [V1 Schema](https://wrapped.codetoken.cloud/collector/report-v1.schema.json) 用本机已有工具编写独立的只读采集程序。四项资源均须通过 SHA-256 校验，失败立即停止。采集器只生成本地 JSON。只有带任务凭证的外层 Prompt 才能在用户查看摘要并另行同意后提交统计。
 
+## 独立寄语
+
+[Skill 2.0](https://wrapped.codetoken.cloud/skill.md) 分别定义统计和寄语任务。统计报告持久化后，登录首页，打开 Copy Prompt → Letter Prompts。输入统计任务 ID 并点 Check report。同页已知的任务会自动填入。仅为当前版本实际纳入的产品逐一复制提示词，分别交给对应 Agent。Antigravity 两端共享一封寄语。
+
+每份寄语 Prompt 带独立的 30 分钟凭证。Agent 只使用已有上下文，完整展示回顾 2026 和展望 2027 的两句话。可修改、重写或跳过。批准后只发送产品、语言和两句原文，公开分享需另行授权。寄语不影响报告可用性。重签会停用旧凭证，替换还会撤销待处理的原投递。详见 [07.3 验收记录](docs/stage-07.3-unified-skill-and-agent-letters-report.md)。
+
 ## 本地统计与验证
 
 ```sh
@@ -17,11 +23,11 @@ pnpm collect:wrapped --agent codex --year 2026 --timezone Asia/Shanghai
 
 ## 公开 Skill 与发布验收
 
-线上 Worker `codetoken-wrapped` 使用[独立 Nuxt 配置](scripts/home/nuxt.config.ts)和 [wrangler.home.jsonc](wrangler.home.jsonc)。Nuxt 4.5.2 和 Nitro 2.13.4 以 `cloudflare-module` 构建服务端入口 `scripts/home/.output/server/index.mjs`。[首页](https://wrapped.codetoken.cloud/)和[示例报告](https://wrapped.codetoken.cloud/report/2026)由 Worker 按请求渲染，HTML 禁止缓存。报告使用内置演示数据，仅开放 [featuredReportUrl](app/constants/featured-report.ts) 指定的年份。
+线上 Worker `codetoken-wrapped` 使用[独立 Nuxt 配置](scripts/home/nuxt.config.ts)和 [wrangler.home.jsonc](wrangler.home.jsonc)。Nuxt 4.5.2 和 Nitro 2.13.4 以 `cloudflare-module` 构建服务端入口 `scripts/home/.output/server/index.mjs`。[首页](https://wrapped.codetoken.cloud/)和[示例报告](https://wrapped.codetoken.cloud/report/2026)由 Worker 按请求渲染，HTML 禁止缓存。无参数的报告页使用内置演示数据，仅开放 [featuredReportUrl](app/constants/featured-report.ts) 指定的年份。登录后访问当前版本、历史版本和恢复任务的流程见 [Stage 07.7](docs/stage-07.7-report-access-version-management-report.md)。
 
 [发布脚本](scripts/home/prepare.mjs)将 Skill、采集规范、V1 Schema 和所需资源复制到 `dist/home`。[Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/) 优先分发静态资源。[正式 Worker 入口](scripts/home/worker.ts)处理提交、Queue 和定时对账，其他请求交给 Nitro。保留 `ASSETS` 和专用 D1 的 `WRAPPED_DB` 绑定。首页沿用 [Stage 07.1](docs/stage-07-1-dynamic-prompt.md) 的任务生命周期。[Stage 07.2](docs/stage-07.2-dual-mode-collection-report.md) 只在专属 Prompt 中增加提交步骤。公开预览和 Dev 仍只在本地采集。
 
-- 编辑 `public/collector/spec.md` 前五节后运行 `pnpm collection:spec`，用官方实现更新第六节的合成样例、V1 字节副本和前端摘要。旧版 `public/collector/schema.json` 只适用于 Codex v0.1。
+- 编辑 `public/collector/spec.md` 前五节后运行 `pnpm collection:spec`，用官方实现更新第六节的合成样例、V1 字节副本、统一 Skill 和前端摘要。Skill 模板通过占位符嵌入同一份规范，避免手动同步。旧版 `public/collector/schema.json` 只适用于 Codex v0.1。
 - `pnpm test:wrapped` 和 `pnpm test:unit` 的独立对照用例需要 Python 3.9+ 和本机时区数据，无第三方包。该要求仅用于开发验收，用户的 Agent Mode 可选择本机可用语言。
 - `pnpm build:home` 校验 Skill、规范、Schema、Prompt 摘要、登录组件、Worker 入口和静态目录。用 `pnpm exec wrangler deploy --config wrangler.home.jsonc --dry-run` 检查发布包。
 - 本地开发使用 `pnpm dev`。该模式不加载 Clerk，不需要密钥文件。生产包必须运行在配置了 Clerk 的 Worker 上。

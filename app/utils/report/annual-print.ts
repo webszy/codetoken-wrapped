@@ -37,7 +37,7 @@ function badge(p: Print, x: number, name: string) {
   ctx.restore()
 }
 
-export function annualPrint(p: Print, data: LetterData, nickname: string, avatar: HTMLImageElement) {
+export function annualPrint(p: Print, data: LetterData, nickname: string, avatar: HTMLImageElement | null) {
   const { ctx, label, circle, star, wash, line, flanks, gradient, foil } = p
   const { identity } = data
   p.constellation([[72, 202], [121, 167], [185, 187], [219, 157], [281, 134]])
@@ -58,7 +58,8 @@ export function annualPrint(p: Print, data: LetterData, nickname: string, avatar
   ctx.beginPath()
   ctx.arc(400, 177, 51, 0, Math.PI * 2)
   ctx.clip()
-  ctx.drawImage(avatar, 349, 126, 102, 102)
+  if (avatar) ctx.drawImage(avatar, 349, 126, 102, 102)
+  else label(Array.from(nickname)[0] ?? '—', 400, 195, 54, cream, 'ReportSerif', 0, 80)
   ctx.restore()
   label(nickname, 400, 289, 49, cream, 'ReportSerif', .4, 426)
   wash(400, 400, 272, '#4583ad23')
@@ -103,6 +104,7 @@ export function annualPrint(p: Print, data: LetterData, nickname: string, avatar
   }
   else {
     flanks(400, 642, 15, 204)
-    label(data.partial ? 'Partial year · observed activity only' : 'No rank awarded', 400, 708, 39, gold, 'ReportItalic')
+    const assessment = data.personal ? 'Level, title & badges · Not rated' : 'No rank awarded'
+    label(data.partial && !data.personal ? 'Partial year · observed activity only' : assessment, 400, 708, 39, gold, 'ReportItalic')
   }
 }

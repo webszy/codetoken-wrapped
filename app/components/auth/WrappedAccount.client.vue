@@ -16,6 +16,7 @@ onBeforeUnmount(() => { promptOwner.value = undefined })
 const status = computed(() => failed.value ? 'error' : ready.value ? 'ready' : 'loading')
 const { reportLinksEnabled } = useRuntimeConfig().public
 const owner = computed(() => reportLinksEnabled === true && ready.value && isSignedIn.value ? user.value?.id : undefined)
+const reportsOpen = useState('wrapped-reports-open', () => false)
 const toast = useToast()
 const { report, open, status: stats, pending, refresh, changeSharing } = useReportLink(owner, (title, error) => {
   toast.add({
@@ -67,7 +68,13 @@ function retry() {
     </template>
 
     <div v-if="isSignedIn && user" class="report-controls flex items-center gap-2 sm:gap-3">
-      <div class="account-pill flex items-center">
+      <UButton
+        color="neutral" variant="ghost" class="account-pill px-3" aria-haspopup="dialog"
+        aria-label="My 2026 Wrapped" trailing-icon="i-lucide-chevron-down" @click="reportsOpen = true"
+      >
+        My 2026
+      </UButton>
+      <div v-if="reportLinksEnabled === true" class="account-pill flex items-center">
         <UButton
           :to="report?.path" :disabled="!report" external target="_blank" rel="noopener" referrerpolicy="origin"
           color="neutral" variant="ghost" trailing-icon="i-lucide-arrow-up-right"

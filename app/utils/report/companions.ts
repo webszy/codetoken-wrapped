@@ -9,6 +9,7 @@ export interface CompanionLetter {
   agent: Companion
   message: string
   date: string
+  language?: string
 }
 
 export const companionsById: Record<Companion, { name: string, logo: string, color: string }> = {

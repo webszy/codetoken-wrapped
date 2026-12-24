@@ -79,7 +79,7 @@ export function engrave(ctx: CanvasRenderingContext2D) {
     ctx.restore()
   }
 
-  function frame(image: HTMLImageElement, page: number) {
+  function frame(image: HTMLImageElement, page: number, personal = false) {
     ctx.drawImage(image, 0, 0, 800, page === 2 ? 1092 : 1000)
     wash(362, 154, 500, '#5589ba32')
     wash(455, 695, 390, '#477da32e')
@@ -130,7 +130,7 @@ export function engrave(ctx: CanvasRenderingContext2D) {
       for (const y of [465, 535]) circle(edge, y, 2, cream)
     }
     flanks(400, 949, 202, 72)
-    label('CODETOKEN    ·    PREVIEW    /    ' + String(page).padStart(2, '0'), 400, 956, 17, gold, 'Georgia', 3.3, 370)
+    label((personal ? 'CODETOKEN    /    ' : 'CODETOKEN    ·    PREVIEW    /    ') + String(page).padStart(2, '0'), 400, 956, 17, gold, 'Georgia', 3.3, 370)
   }
   function constellation(points: Point[]) {
     points.forEach(([x, y], i) => {

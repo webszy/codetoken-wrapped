@@ -56,7 +56,7 @@ export function usePromptTask(agent: Ref<RainAgent>, owner: Ref<string | null | 
   const busy = ref(false)
   const notice = ref('')
   const decision = shallowRef<Decision>()
-  let known: { id: string, version: number } | undefined
+  const known = shallowRef<{ id: string, version: number }>()
   let heldPrompt = ''
   let expires = 0
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -73,7 +73,7 @@ export function usePromptTask(agent: Ref<RainAgent>, owner: Ref<string | null | 
     operation?.abort()
     operation = undefined
     busy.value = false
-    known = undefined
+    known.value = undefined
     decision.value = undefined
     notice.value = ''
     clearText()
@@ -121,14 +121,14 @@ export function usePromptTask(agent: Ref<RainAgent>, owner: Ref<string | null | 
     notice.value = ''
     try {
       const change = action === 'reissue' || action === 'cancel' ? action : undefined
-      if (change && !known) throw new Error('NO_TASK')
-      const id = action === 'create' ? undefined : known?.id
-      let task = await request(source, signal, id, change, known?.version)
+      if (change && !known.value) throw new Error('NO_TASK')
+      const id = action === 'create' ? undefined : known.value?.id
+      let task = await request(source, signal, id, change, known.value?.version)
       signal.throwIfAborted()
       if (change === 'cancel') {
         if (task.status !== 'expired') throw new Error('CANCEL_UNCONFIRMED')
         clearText()
-        known = undefined
+        known.value = undefined
         decision.value = { description: 'Task cancelled. Your saved report is unchanged.', action: 'create' }
         return
       }
@@ -136,8 +136,8 @@ export function usePromptTask(agent: Ref<RainAgent>, owner: Ref<string | null | 
         task = await request(source, signal, task.taskId)
         signal.throwIfAborted()
       }
-      const same = known?.id === task.taskId && known.version === task.tokenVersion
-      known = { id: task.taskId, version: task.tokenVersion }
+      const same = known.value?.id === task.taskId && known.value.version === task.tokenVersion
+      known.value = { id: task.taskId, version: task.tokenVersion }
       decision.value = undefined
       // The deadline may have passed while the status request was in flight.
       notice.value = ''
@@ -178,5 +178,13 @@ export function usePromptTask(agent: Ref<RainAgent>, owner: Ref<string | null | 
     }
   }
 
-  return { text, busy, notice, decision, prepare, reset, checkExpiry }
+  // Resume only through a fresh owner GET. Never turn a failed lookup into a create.
+  function restore(id: string) {
+    if (!owner.value || busy.value || !uuid.test(id)) return
+    reset()
+    known.value = { id, version: 0 }
+    return prepare('check')
+  }
+
+  return { text, busy, notice, decision, prepare, restore, reset, checkExpiry, taskId: () => known.value?.id }
 }

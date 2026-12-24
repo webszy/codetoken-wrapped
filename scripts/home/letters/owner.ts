@@ -1,5 +1,5 @@
 import { recoverySeconds } from '../recovery.ts'
-import { activeSlot, currentReport, issueLetter, products, productSql } from './scope.ts'
+import { activeSlot, currentReport, savedReport, issueLetter, products, productSql } from './scope.ts'
 import type { Scope, Product, Status } from './scope.ts'
 
 // The same service runs behind Clerk in Nitro and against isolated test fixtures.
@@ -13,6 +13,7 @@ export interface LetterDB {
 }
 
 interface Slot {
+  isCurrent: number
   version: number
   agent: Product | null
   taskId: string | null
@@ -26,13 +27,14 @@ interface Slot {
   outlook: string | null
 }
 
-export async function collection(db: LetterDB, owner: string, reportId: string) {
+export async function collection(db: LetterDB, owner: string, reportId: string, saved?: { taskId: string, version: number }) {
+  const source = saved ? savedReport + ' AND rt.id=?' : currentReport
   // A left join preserves ready reports with no supported products.
   const { results } = await db.prepare(`WITH current AS (
-      SELECT r.current_version AS version, json_extract(s.report_json,'$.selection.includedAgentIds') AS ids
-      ${currentReport} AND r.id=? AND r.clerk_user_id=?
+      SELECT s.version, s.version=r.current_version AS isCurrent, json_extract(s.report_json,'$.selection.includedAgentIds') AS ids
+      ${source} AND r.id=? AND r.clerk_user_id=?
     ), slots AS (SELECT DISTINCT ${productSql} AS product FROM current,json_each(current.ids) source)
-    SELECT c.version, a.product AS agent, t.id AS taskId, t.status, t.token_version AS tokenVersion,
+    SELECT c.version, c.isCurrent, a.product AS agent, t.id AS taskId, t.status, t.token_version AS tokenVersion,
       t.expires_at AS expiresAt, t.message_id IS NOT NULL AS reserved,
       (t.status IN ('queued','processing') AND (t.recovery_message_id=t.message_id
         OR t.updated_at<=unixepoch()-${recoverySeconds})) AS stale, l.language, l.retrospective, l.outlook
@@ -40,7 +42,7 @@ export async function collection(db: LetterDB, owner: string, reportId: string) 
     LEFT JOIN letter_tasks t ON t.report_id=? AND t.version=c.version AND t.agent=a.product
     LEFT JOIN report_letters l ON l.task_id=t.id AND l.report_id=t.report_id AND l.version=c.version
       AND l.agent=t.agent AND t.status='received' AND l.status='received'`)
-    .bind(reportId, owner, reportId).all<Slot>()
+    .bind(...(saved ? [saved.version, saved.taskId] : []), reportId, owner, reportId).all<Slot>()
   if (!results[0]) return null
   const slots = products.flatMap((agent) => {
     const row = results.find(r => r.agent === agent)
@@ -56,6 +58,7 @@ export async function collection(db: LetterDB, owner: string, reportId: string) 
     }]
   })
   return { reportId, year: 2026, version: results[0].version, expected: slots.length,
+    ...(saved && { isCurrent: !!results[0].isCurrent }),
     received: slots.filter(slot => slot.status === 'received').length, slots }
 }
 

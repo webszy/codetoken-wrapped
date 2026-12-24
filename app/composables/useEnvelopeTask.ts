@@ -1,0 +1,225 @@
+import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
+import { reportYear } from '../constants/prompt.ts'
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+const validId = (id: unknown): id is string => typeof id === 'string' && uuid.test(id)
+const positive = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n > 0
+
+// These are presentation states only. A receipt, elapsed time or asset load never grants access.
+const hints = {
+  missing: '请先在首页创建任务',
+  checking: '正在确认来信状态…',
+  awaiting_upload: '等待提交年度统计',
+  reserved: '等待重试原始提交',
+  queued: '来信正在排队…',
+  processing: '正在整理来信…',
+  recoverable: '仍在等待，可回首页恢复',
+  expired: '凭证过期，请回首页重签',
+  closed: '任务已关闭，请回首页',
+  failed: '生成失败，请回首页重试',
+  superseded: '已有更新的报告',
+  signedOut: '请回首页重新登录',
+  unavailable: '任务不可用，请回首页',
+  limited: '查询频繁，稍后自动重试',
+  retry: '暂时无法查询，将重试',
+  ready: '轻触火漆，拆开来信',
+}
+type State = keyof typeof hints
+const waiting = new Set<State>(['awaiting_upload', 'reserved', 'queued', 'processing', 'recoverable', 'limited', 'retry'])
+
+export function envelopeState(input: unknown, taskId: string): State {
+  if (!input || typeof input !== 'object') return 'retry'
+  const task = input as Record<string, unknown>
+  if (!validId(taskId) || task.taskId !== taskId || task.year !== reportYear || !validId(task.reportId)
+    || typeof task.isCurrent !== 'boolean' || typeof task.canCancel !== 'boolean' || typeof task.recoverable !== 'boolean'
+    || 'submissionToken' in task) return 'retry'
+  switch (task.status) {
+    case 'ready':
+      if (!positive(task.version)) return 'retry'
+      return task.isCurrent ? 'ready' : 'superseded'
+    case 'awaiting_upload': return task.recoverable ? 'reserved' : 'awaiting_upload'
+    case 'queued':
+    case 'processing': return task.canCancel && task.recoverable ? 'recoverable' : task.status
+    case 'expired': return task.canCancel ? 'expired' : 'closed'
+    case 'failed': return 'failed'
+    default: return 'retry'
+  }
+}
+
+export function pollDelay(attempts: number, random = Math.random()) {
+  const interval = attempts <= 6 ? 5000 : attempts <= 14 ? 15000 : 30000
+  return Math.round(interval * (0.9 + random * 0.2))
+}
+
+export function retryDelay(header: string | null) {
+  if (!header) return 0
+  const delay = /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now()
+  return Number.isFinite(delay) ? Math.max(0, delay) : 0
+}
+
+export interface ReportKey {
+  taskId: string
+  reportId: string
+  version: number
+  saved?: boolean
+}
+
+// Only mount this controller on a personal envelope. Identity is local to the tab,
+// never sent as a query parameter. The owner endpoint uses the same-origin session.
+export function useEnvelopeTask(
+  taskId: Readonly<Ref<string>>,
+  session: Readonly<Ref<string | null | undefined>>,
+  visible: Readonly<Ref<boolean>>,
+  onLock: () => void,
+  requestedVersion?: number,
+) {
+  const state = ref<State>('checking')
+  const hint = computed(() => hints[state.value])
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let active: AbortController | undefined
+  let attempts = 0
+  let retryAt = 0
+  let stopped = false
+  let opened = false
+  // Replay closes the envelope but keeps this viewing session bound to its book.
+  let pinned = false
+  const confirmed = shallowRef<ReportKey>()
+  const readOnly = ref(false)
+
+  function cancel() {
+    clearTimeout(timer)
+    active?.abort()
+    active = undefined
+  }
+
+  function schedule(delay: number) {
+    clearTimeout(timer)
+    timer = setTimeout(() => void check(), Math.min(delay, 2147483647))
+  }
+
+  async function check(open?: () => void) {
+    const id = taskId.value
+    if (stopped || active || !visible.value || !session.value || !validId(id)) return
+    if (retryAt > Date.now()) {
+      state.value = 'limited'
+      schedule(retryAt - Date.now())
+      return
+    }
+    clearTimeout(timer)
+    const controller = new AbortController()
+    active = controller
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12000)])
+    let next: State = 'retry'
+    let delay = pollDelay(++attempts)
+    let notBefore = 0
+    let current: ReportKey | undefined
+    let historical = false
+    try {
+      // Serialize reads across windows of the same origin when Web Locks is available.
+      const read = async () => {
+        const response = await fetch('/api/report-tasks/' + id, {
+          method: 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal,
+        })
+        const result = response.status === 200 ? await response.json() : undefined
+        return { response, result }
+      }
+      const locks = globalThis.window?.navigator.locks
+      const { response, result } = locks
+        ? await locks.request('wrapped:envelope:' + id, { signal }, read)
+        : await read()
+      if (response.status === 401) next = 'signedOut'
+      else if ([400, 403, 404].includes(response.status)) next = 'unavailable'
+      else if (response.status === 200) {
+        if (result?.success === true) {
+          next = envelopeState(result.data, id)
+          const prior = confirmed.value
+          // An explicit saved view or a previously opened book may stay on a
+          // superseded task. A pending task link still requires a current result.
+          if (next === 'ready' || next === 'superseded') {
+            const { reportId, version } = result.data
+            historical = next === 'superseded'
+            if (requestedVersion !== undefined && requestedVersion !== version) next = 'unavailable'
+            else if (prior && (prior.reportId !== reportId || prior.version !== version)) next = 'superseded'
+            else if (!historical || requestedVersion !== undefined || (prior && pinned)) {
+              next = 'ready'
+              current = prior ?? { taskId: id, reportId, version, saved: true }
+            }
+          }
+          else if (requestedVersion !== undefined && next !== 'retry') next = 'unavailable'
+        }
+      }
+      else if (response.status === 429 || response.status === 503) {
+        const wait = retryDelay(response.headers.get('Retry-After'))
+        if (response.status === 429) next = 'limited'
+        if (wait || response.status === 429) {
+          delay = Math.max(delay, wait || 60000) + Math.round(Math.random() * 1000)
+          notBefore = Date.now() + delay
+        }
+      }
+    }
+    catch {
+      // A timeout or malformed response only invalidates this observation.
+      next = 'retry'
+    }
+    if (controller !== active || controller.signal.aborted) return
+    active = undefined
+    if (signal.aborted) next = 'retry'
+    retryAt = notBefore
+    state.value = next
+    if (next === 'ready' && current) {
+      readOnly.value = historical
+      confirmed.value = current
+      if (open && !opened) {
+        opened = true
+        pinned = true
+        open()
+      }
+      return
+    }
+    if (next !== 'retry' && next !== 'limited') {
+      confirmed.value = undefined
+      pinned = false
+    }
+    opened = false
+    onLock()
+    if (waiting.has(next)) schedule(delay)
+  }
+
+  function refresh() {
+    cancel()
+    const id = taskId.value
+    if (!validId(id)) state.value = id ? 'unavailable' : 'missing'
+    else if (session.value === null) state.value = 'signedOut'
+    else state.value = 'checking'
+    if (visible.value) void check()
+  }
+
+  watch([taskId, session], () => {
+    opened = false
+    pinned = false
+    confirmed.value = undefined
+    readOnly.value = false
+    retryAt = 0
+    attempts = 0
+    onLock()
+    refresh()
+  }, { immediate: true, flush: 'sync' })
+  watch(visible, refresh, { flush: 'sync' })
+  onScopeDispose(() => {
+    stopped = true
+    cancel()
+  })
+
+  // A previously ready task can be superseded in another tab after polling has stopped.
+  function tryOpen(play: () => void) {
+    if (opened || state.value !== 'ready' || !confirmed.value || active || !visible.value) return
+    state.value = 'checking'
+    return check(play)
+  }
+
+  function replay() {
+    opened = false
+  }
+
+  return { state, hint, confirmed, readOnly, tryOpen, replay, refresh }
+}

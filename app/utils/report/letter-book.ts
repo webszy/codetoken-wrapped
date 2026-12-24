@@ -1,3 +1,5 @@
+import type { Ref } from 'vue'
+import type { ReportKey } from '~/composables/useEnvelopeTask'
 import paperUrl from '~/assets/letter/observatory.webp'
 import { annualPrint } from './annual-print'
 import { letterhead } from './companion-print'
@@ -7,7 +9,7 @@ import { habitsPrint } from './habits-print'
 import { type createInk, measureLines, type InkAuthor } from './ink'
 import type { Companion, LetterData } from './letter-data'
 import { annualPng, pagePng, savePng, type ExportJob, type PrintPage } from './letter-export'
-import { planLetters } from './letter-plan'
+import { planLetters, planReceivedLetters } from './letter-plan'
 import { engrave } from './stationery'
 
 export interface LetterEdition {
@@ -15,14 +17,35 @@ export interface LetterEdition {
   nickname: string
   avatarUrl: string
   letters: CompanionLetter[]
+  owner?: { key: ReportKey, visible: Readonly<Ref<boolean>>, readOnly?: Readonly<Ref<boolean>>, recheck: () => void }
   inbox?: { sample: (id: Companion) => CompanionLetter }
 }
 
 async function loadImage(url: string) {
   const image = new Image()
+  image.crossOrigin = 'anonymous'
+  image.referrerPolicy = 'no-referrer'
   image.src = url
   await image.decode()
   return image
+}
+
+// Never draw a tainted image on either the live canvas or its PNG copy.
+async function loadPortrait(url: string) {
+  if (!url) return null
+  let timeout: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      loadImage(url),
+      new Promise<null>((resolve) => { timeout = setTimeout(() => resolve(null), 4000) }),
+    ])
+  }
+  catch {
+    return null
+  }
+  finally {
+    clearTimeout(timeout)
+  }
 }
 
 async function loadAuthors(ids: Companion[]) {
@@ -37,7 +60,7 @@ async function loadAuthors(ids: Companion[]) {
 export async function prepareBook(edition: LetterEdition, width: number) {
   const { report, nickname, avatarUrl } = edition
   const [paper, portrait, authors] = await Promise.all([
-    loadImage(paperUrl), loadImage(avatarUrl), loadAuthors(report.companions),
+    loadImage(paperUrl), loadPortrait(avatarUrl), loadAuthors(report.companions),
     document.fonts.load('44px InkLatin'),
     document.fonts.load('54px ReportSerif'),
     document.fonts.load('50px ReportItalic'),
@@ -45,7 +68,8 @@ export async function prepareBook(edition: LetterEdition, width: number) {
 
   // Reflow is synchronous. Never reload artwork or fonts when adding a letter.
   function layout(letters: CompanionLetter[], available: number) {
-    const pages = planLetters(letters, measureLines, available)
+    const plan = report.personal ? planReceivedLetters : planLetters
+    const pages = plan(letters, measureLines, available)
     const writers = pages.filter(leaf => leaf.index === 0).map(leaf => authors.get(leaf.letter.agent)!)
     const titles = [
       'Your ' + report.year, 'Your Coding Habits',
@@ -56,12 +80,15 @@ export async function prepareBook(edition: LetterEdition, width: number) {
       'That was my ' + report.year + '. What about yours?',
     ]
 
+    // Personal folios count actual sheets. The closing illustration is a navigation stop.
+    const sheets = report.personal ? titles.length - 1 : titles.length
+
     function paint(page: number, paperLayer: HTMLCanvasElement, inkLayer: HTMLCanvasElement, ink: ReturnType<typeof createInk>) {
       const ctx = paperLayer.getContext('2d')!
       ctx.setTransform(paperLayer.width / 800, 0, 0, paperLayer.height / 1000, 0, 0)
       ctx.imageSmoothingQuality = 'high'
       const stationery = engrave(ctx)
-      stationery.frame(paper, page)
+      stationery.frame(paper, page, report.personal)
       const inkContext = inkLayer.getContext('2d')!
       inkContext.setTransform(inkLayer.width / 800, 0, 0, inkLayer.height / 1000, 0, 0)
       inkContext.imageSmoothingQuality = 'high'
@@ -84,18 +111,19 @@ export async function prepareBook(edition: LetterEdition, width: number) {
       if (pages[page - 3]) ink.render(duration)
     }
 
+    const suffix = report.personal ? '' : '-Preview'
     async function download(page: number) {
       const blob = await pagePng(printPage, page)
-      savePng(blob, `CodeToken-${report.year}-Preview-${String(page).padStart(2, '0')}.png`)
+      savePng(blob, `CodeToken-${report.year}${suffix}-${String(page).padStart(2, '0')}.png`)
     }
 
     async function downloadAnnual(job: ExportJob) {
-      const blob = await annualPng(printPage, titles.length, job)
+      const blob = await annualPng(printPage, sheets, job)
       job.signal.throwIfAborted()
-      savePng(blob, `CodeToken-Wrapped-${report.year}-Preview.png`)
+      savePng(blob, `CodeToken-Wrapped-${report.year}${suffix}.png`)
     }
 
-    return { letters, titles, pages, paint, download, downloadAnnual, layout }
+    return { personal: report.personal, letters, titles, sheets, pages, paint, download, downloadAnnual, layout }
   }
 
   return layout(edition.letters.filter(letter => letter.message.trim() && authors.has(letter.agent)), width)

@@ -24,10 +24,14 @@ if (imports.some(entry => !modules.has(entry.path))) throw new Error('Unexpected
 const source = built.outputFiles[0].text
 const template = await readFile(new URL('scripts/collector/skill-template.md', root), 'utf8')
 const sha256 = value => createHash('sha256').update(value).digest('hex')
-const skillVersion = '1.2.0'
+const skillVersion = '2.0.0'
+// Nest the canonical reference in the Skill without maintaining a second copy.
+const spec = await readFile(new URL('public/collector/spec.md', root), 'utf8')
+const embeddedSpec = spec.trimEnd().replace(/^#/gm, '##')
 const digest = sha256(source)
 const skill = template.replaceAll('{{SKILL_VERSION}}', skillVersion)
   .replaceAll('{{COLLECTOR_VERSION}}', collectorVersion)
+  .replace('{{SPEC}}', () => embeddedSpec)
   .replaceAll('{{DIGEST}}', digest).replace('{{COLLECTOR}}', () => source)
 const scripts = [...skill.matchAll(/^\x60{3}javascript\n([\s\S]*?\n)\x60{3}$/gm)]
 if (scripts.length !== 1 || scripts[0][1] !== source) throw new Error('Invalid embedded collector')
@@ -44,8 +48,28 @@ const artifacts = {
 }
 for (const [name, contents] of Object.entries(artifacts)) {
   const url = new URL(name, root)
-  if (!process.argv.includes('--check') && !process.argv.includes('--built')) await writeFile(url, contents)
+  if (!process.argv.includes('--check') && !process.argv.includes('--built')) {
+    if (await readFile(url, 'utf8').catch(() => null) !== contents) await writeFile(url, contents)
+  }
   else if (await readFile(url, 'utf8') !== contents) throw new Error(`Stale ${name}. Run pnpm bundle:collector.`)
+}
+
+// Check what both workflows will actually copy, even if the client splits the code across chunks.
+const { createTaskPrompt, wrappedOrigin, skillPath } = await import('../app/constants/prompt.ts')
+const { createLetterPrompt } = await import('../app/constants/letter-prompt.ts')
+const example = {
+  agent: 'codex', year: 2026, version: 1, tokenVersion: 1,
+  taskId: crypto.randomUUID(), reportId: crypto.randomUUID(), expiresAt: new Date(Date.now() + 60000).toISOString(),
+}
+const letter = createLetterPrompt({ ...example, submissionToken: 'ctl1_' + '0'.repeat(64) })
+const report = createTaskPrompt('codex', { ...example, submissionToken: 'ctw1_' + '0'.repeat(64) })
+for (const prompt of [letter, report]) {
+  if (![wrappedOrigin + skillPath, sha256(skill), 'Skill v' + skillVersion].every(pin => prompt.includes(pin))) {
+    throw new Error('Prompt does not reference the verified Skill')
+  }
+}
+if (!report.includes(digest) || letter.includes('ctw1_') || report.includes('ctl1_')) {
+  throw new Error('Incorrect collector pin or crossed prompt credentials')
 }
 
 if (process.argv.includes('--built')) {

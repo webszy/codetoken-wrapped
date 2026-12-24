@@ -81,7 +81,7 @@ function escape(event: KeyboardEvent) {
           <h2>Privacy Policy</h2>
           <p>Clerk handles sign-in through Google or GitHub. Signing in won’t publish your report.</p>
           <p>CodeToken Wrapped processes your AI coding history on your device. Your conversations, prompts, source code and raw logs stay on your device.</p>
-          <h3>What gets uploaded by the collector?</h3>
+          <h3>What can my agent send to CodeToken Wrapped?</h3>
           <p v-for="paragraph in promptPrivacy.uploadNotice" :key="paragraph">{{ paragraph }}</p>
           <UButton class="provider back" color="neutral" variant="ghost" @click="showPrivacy(false)">Back to sign in</UButton>
         </div>

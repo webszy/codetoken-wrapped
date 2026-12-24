@@ -59,17 +59,21 @@ if (home) {
     if (!/\bprivate\b/i.test(cache) || !/\bno-store\b/i.test(cache)) throw new Error('Missing private cache policy')
   }
   privateResponse(homepage)
-  const status = await get('/api/report-tasks/' + crypto.randomUUID(), 401)
-  privateResponse(status)
-  const guest = await status.json()
-  if (guest.success !== false || guest.code !== 'UNAUTHORIZED' || guest.data !== null) {
-    throw new Error('Unexpected guest task response')
+  const letterPath = await findPromptChunk(['X-Letter-Confirmed', 'submitLetter', '/api/letter-tasks/', 'Letter task only'], root)
+  if (letterPath !== path) await checkAsset(letterPath)
+  for (const endpoint of ['/api/report-tasks/' + crypto.randomUUID(), '/api/reports/' + crypto.randomUUID() + '/letters']) {
+    const status = await get(endpoint, 401)
+    privateResponse(status)
+    const guest = await status.json()
+    if (guest.success !== false || guest.code !== 'UNAUTHORIZED' || guest.data !== null) {
+      throw new Error('Unexpected guest task response')
+    }
   }
   // The Skill integrity pins and the interactive task controls can be split
   // across bundles. Verify both against the same production build.
   const controls = await findPromptChunk(['/api/report-tasks', 'submissionToken', 'wrapped:pending-agent'], root)
-  if (controls !== path) await checkAsset(controls)
-  console.log('Verified private cache policy, anonymous task denial and task controls')
+  if (controls !== path && controls !== letterPath) await checkAsset(controls)
+  console.log('Verified private cache policy, anonymous report and letter denial and task controls')
   if (!html.includes(`href="${featuredReportUrl}"`)) throw new Error('Missing homepage report link')
   const report = await (await get(featuredReportUrl)).text()
   if (!report.includes(origin + featuredReportUrl) || !report.includes('/report/envelope.webp')) {
@@ -79,7 +83,7 @@ if (home) {
     throw new Error('Invalid homepage Prompt')
   }
   for (const page of [html, report]) {
-    if (!page.includes('pk_live_') || /sk_(live|test)_|CLERK_SECRET_KEY|secretKey|ctw1_[a-f0-9]{64}/i.test(page)) {
+    if (!page.includes('pk_live_') || /sk_(live|test)_|CLERK_SECRET_KEY|secretKey|ct[wl]1_[a-f0-9]{64}/i.test(page)) {
       throw new Error('Invalid public configuration or exposed credential')
     }
   }

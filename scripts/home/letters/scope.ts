@@ -32,10 +32,16 @@ export const productSql = `CASE source.value
   WHEN 'antigravity-cli' THEN 'antigravity' WHEN 'antigravity-ide' THEN 'antigravity'
   WHEN 'grok-cli' THEN 'grok' END`
 
-export const currentReport = `FROM reports r
-  JOIN report_submissions s ON s.version=r.current_version
-  JOIN report_tasks rt ON rt.id=s.task_id AND rt.report_id=r.id AND rt.status='ready'
-  WHERE r.status='ready' AND r.year=2026 AND s.report_json IS NOT NULL`
+function publishedReport(version: '?' | 'r.current_version') {
+  return `FROM reports r
+    JOIN report_submissions s ON s.version=${version}
+    JOIN report_tasks rt ON rt.id=s.task_id AND rt.report_id=r.id AND rt.status='ready'
+    WHERE r.status='ready' AND r.year=2026 AND s.report_json IS NOT NULL`
+}
+
+export const currentReport = publishedReport('r.current_version')
+// Read-only owner queries must additionally bind the exact task and owner.
+export const savedReport = publishedReport('?')
 
 // Recheck the slot in the actual conditional write, fencing off a concurrent regeneration.
 export const activeSlot = `EXISTS (SELECT 1 ${currentReport}

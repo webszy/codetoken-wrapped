@@ -1,15 +1,32 @@
 <script setup lang="ts">
 import { companionsById, type CompanionLetter } from '~/utils/report/companions'
+import type { useReportLetters } from '~/composables/useReportLetters'
+import { letterProducts } from '~/constants/letter-prompt'
 import type { Companion } from '~/utils/report/letter-data'
 
 const open = defineModel<boolean>('open', { required: true })
-const props = defineProps<{ year: number, companions: Companion[], letters: CompanionLetter[] }>()
+const props = defineProps<{
+  year: number
+  companions: Companion[]
+  letters: CompanionLetter[]
+  collection?: ReturnType<typeof useReportLetters>
+}>()
+const preview = import.meta.dev
+const live = props.collection
+const disabled = computed(() => !!(live?.copying.value || live?.loading.value || live?.error.value))
 const emit = defineEmits<{ receive: [id: Companion], read: [id: Companion] }>()
-const rows = computed(() => [...new Set(props.companions)].map(id => ({
-  id,
-  ...companionsById[id],
-  received: props.letters.some(letter => letter.agent === id && letter.message.trim()),
-})))
+const rows = computed(() => {
+  const latest = live?.latest.value
+  const ids = live ? letterProducts.filter(id => props.companions.includes(id)) : [...new Set(props.companions)]
+  return ids.map((id) => {
+    const readable = props.letters.some(letter => letter.agent === id && letter.message.trim())
+    const received = readable || !!latest?.letters.some(letter => letter.agent === id)
+    const slot = latest?.scope.slots.find(item => item.agent === id)
+    const status = received ? 'Letter received' : slot?.status === 'failed' ? 'Delivery failed'
+      : slot?.status === 'queued' || slot?.status === 'processing' ? 'Processing' : 'Awaiting letter'
+    return { id, ...companionsById[id], received, readable, slot, status }
+  })
+})
 const count = computed(() => rows.value.filter(row => row.received).length)
 const copied = ref<Companion>()
 const manual = ref<Companion>()
@@ -88,16 +105,36 @@ onBeforeUnmount(resetCopy)
                 </span>
                 <div>
                   <h3>{{ row.name }}</h3>
-                  <span :class="{ received: row.received }">{{ row.received ? 'Letter received' : 'Awaiting letter' }}</span>
+                  <span :class="{ received: row.received }">{{ row.status }}</span>
                 </div>
                 <div class="actions">
                   <UButton
-                    v-if="row.received" variant="ghost" trailing-icon="i-lucide-arrow-right"
+                    v-if="row.readable" variant="ghost" trailing-icon="i-lucide-arrow-right"
                     :aria-label="`Read letter from ${row.name}`" @click="select(row.id, true)"
                   >
                     Read letter
                   </UButton>
-                  <template v-else>
+                  <template v-else-if="live">
+                    <span v-if="row.received" class="received">Ready on Replay</span>
+                    <template v-else-if="row.slot">
+                      <UButton
+                        v-if="row.slot.status === 'awaiting_letter' || row.slot.status === 'failed'"
+                        class="copy" variant="ghost" :disabled="disabled" :loading="live.copying.value === row.id"
+                        :aria-label="`Copy Prompt for ${row.name}`"
+                        @click="live.copy(row.id, row.slot.taskId ? 'reissue' : 'create')"
+                      >
+                        {{ live.copied.value === row.id && live.text.value ? 'Copy again' : !row.slot.taskId ? 'Copy Prompt'
+                          : row.slot.recoverable && row.slot.status === 'awaiting_letter' ? 'Reissue original' : 'Reissue & copy' }}
+                      </UButton>
+                      <UButton
+                        v-if="row.slot.canReplace" variant="ghost" :disabled="disabled"
+                        :aria-label="`Replace task for ${row.name}`" @click="live.copy(row.id, 'replace')"
+                      >
+                        Replace & copy
+                      </UButton>
+                    </template>
+                  </template>
+                  <template v-else-if="preview">
                     <UButton
                       class="copy" variant="ghost" :icon="copied === row.id ? 'i-lucide-check' : 'i-lucide-copy'"
                       :aria-label="`Copy Prompt for ${row.name}`" @click="copy(row.id)"
@@ -111,7 +148,15 @@ onBeforeUnmount(resetCopy)
                     </UButton>
                   </template>
                 </div>
-                <UiAsyncState v-if="manual === row.id" status="error" title="Clipboard unavailable">
+                <UiAsyncState v-if="live?.manual.value === row.id && live.text.value" status="error" title="Clipboard unavailable">
+                  <template #error>
+                    <div role="alert" class="manual">
+                      Clipboard unavailable. Select and copy this private prompt.
+                      <p tabindex="0" class="break-all whitespace-pre-wrap">{{ live.text.value }}</p>
+                    </div>
+                  </template>
+                </UiAsyncState>
+                <UiAsyncState v-else-if="preview && manual === row.id" status="error" title="Clipboard unavailable">
                   <template #error>
                     <div role="alert" class="manual">
                       Clipboard unavailable. Select and copy this prompt.
@@ -123,7 +168,20 @@ onBeforeUnmount(resetCopy)
             </ul>
           </UiAsyncState>
           <span role="status" class="sr-only">{{ copied ? 'Prompt copied for ' + companionsById[copied].name : '' }}</span>
-          <p v-if="count < rows.length" class="note">Sample letters stay in this preview. No messages are sent.</p>
+          <template v-if="live">
+            <UiAsyncState :status="live.error.value || live.notice.value ? 'error' : live.loading.value ? 'loading' : 'ready'">
+              <template #loading><p role="status" class="note">Checking letters…</p></template>
+              <template #error>
+                <p role="alert" class="note">
+                  {{ live.error.value || live.notice.value }}
+                  <UButton variant="ghost" :disabled="live.loading.value" @click="live.retry()">Retry</UButton>
+                </p>
+              </template>
+            </UiAsyncState>
+            <p v-if="live.copied.value && live.text.value" role="status" class="note">Private prompt copied for {{ companionsById[live.copied.value].name }}.</p>
+            <p class="note">Give each private prompt only to its named author. Replacing a task retires its previous submission. New letters appear on Replay.</p>
+          </template>
+          <p v-else-if="preview && count < rows.length" class="note">Sample letters stay in this preview. No messages are sent.</p>
         </div>
       </div>
     </template>

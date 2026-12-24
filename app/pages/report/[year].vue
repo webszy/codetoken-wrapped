@@ -1,26 +1,38 @@
 <script setup lang="ts">
+import { useAuth, useUser } from '@clerk/nuxt/composables'
+import { useEnvelopeTask } from '~/composables/useEnvelopeTask'
+import { reportProfile, usePersonalReport } from '~/composables/usePersonalReport'
 import { cardDescription, createReportCard } from '~/utils/report/artwork'
 import { createEnvelopeScene } from '~/utils/report/envelope'
 import type { LetterEdition } from '~/utils/report/letter-book'
 
 definePageMeta({
   layout: 'wrapped',
-  key: route => route.path,
+  key: route => Object.hasOwn(route.query, 'task') || Object.hasOwn(route.query, 'version') ? route.fullPath.split('#')[0]! : route.path,
   // The V1 report schema accepts years from 2000 through 2099.
   validate: route => typeof route.params.year === 'string' && /^20\d{2}$/.test(route.params.year),
 })
 
-const year = Number(useRoute().params.year)
-const preview = import.meta.dev && year === 2026
-const { scenario, letter, view } = useRoute().query
+const route = useRoute()
+const year = Number(route.params.year)
+// Even an empty or malformed personal link must never enter the demo branch.
+const personal = Object.hasOwn(route.query, 'task') || Object.hasOwn(route.query, 'version')
+const saved = Object.hasOwn(route.query, 'version')
+const rawVersion = route.query.version
+const version = typeof rawVersion === 'string' && /^[1-9]\d*$/.test(rawVersion) ? Number(rawVersion) : NaN
+const taskId = computed(() => year === 2026 && (!saved || Number.isSafeInteger(version))
+  && typeof route.query.task === 'string' ? route.query.task : '')
+const preview = !personal && import.meta.dev && year === 2026
+const { scenario, letter, view } = route.query
 const edition = shallowRef<LetterEdition>()
 const reader = shallowRef<Component>()
 const finished = ref(false)
 const { siteName } = useRuntimeConfig().public
 const title = `来自 ${year} 的一封信`
-const description = `拆开来信，查看 ${siteName} 的 ${year} 年 Codex 年度回顾示例。`
+const description = personal ? '查看你的年度来信状态。' : `拆开来信，查看 ${siteName} 的 ${year} 年 Codex 年度回顾示例。`
 const filename = `${siteName.replaceAll(' ', '-')}-${year}-Demo.png`
 useSeoMeta({ description, ogDescription: description, twitterDescription: description, themeColor: '#050a15' })
+if (personal) useSeoMeta({ robots: 'noindex, nofollow', referrer: 'no-referrer' })
 useHead({ htmlAttrs: { lang: 'zh-CN' } })
 
 const root = useTemplateRef('root')
@@ -35,20 +47,95 @@ const cardUrl = ref('')
 const notice = ref('')
 let scene: ReturnType<typeof createEnvelopeScene> | undefined
 
+const visible = ref(false)
+const auth = personal && import.meta.client && !import.meta.dev ? useAuth() : undefined
+const profile = personal && import.meta.client && !import.meta.dev ? useUser() : undefined
+const session = computed(() => {
+  // Dev has no Clerk plugin. A local owner API response is still mandatory.
+  if (import.meta.dev) return 'local'
+  if (!auth?.isLoaded.value || !profile?.isLoaded.value) return undefined
+  if (auth.isSignedIn.value && profile.user.value?.id !== auth.userId.value) return undefined
+  return auth.isSignedIn.value && auth.sessionId.value ? auth.sessionId.value : null
+})
+const task = personal ? useEnvelopeTask(taskId, session, visible, () => {
+  if (phase.value !== 'closed') reset()
+  notice.value = ''
+}, saved ? version : undefined) : undefined
+const locked = computed(() => !!task && task.state.value !== 'ready')
+
+const body = task ? usePersonalReport(task.confirmed, task.refresh) : undefined
+const paper = ref<'loading' | 'error' | 'ready'>('loading')
+const paperStatus = computed(() => body?.failed.value ? 'error' : paper.value)
+const reading = computed(() => phase.value === 'open' && (preview || (personal && paperStatus.value === 'ready')))
+
+async function preparePersonal() {
+  const report = body?.report.value
+  paper.value = 'loading'
+  edition.value = undefined
+  finished.value = false
+  if (!report) return
+  try {
+    const component = await import('~/components/report/LetterReader.vue')
+    const key = task?.confirmed.value
+    if (!scene || !task || !key || report !== body?.report.value) return
+    reader.value = component.default
+    edition.value = {
+      report, ...reportProfile(profile?.user.value), letters: [],
+      owner: { key, visible, readOnly: task.readOnly, recheck: task.refresh },
+    }
+  }
+  catch {
+    if (report === body?.report.value) paper.value = 'error'
+  }
+}
+
+if (body) watch(body.report, preparePersonal, { flush: 'sync' })
+
+function retryPaper() {
+  if (body?.report.value) void preparePersonal()
+  else void body?.load()
+}
+
+function readerStatus(value: 'ready' | 'error') {
+  if (personal) paper.value = value
+  else status.value = value
+}
+
+function syncVisibility() {
+  visible.value = !document.hidden
+}
+
+function suspend() {
+  visible.value = false
+}
+
 function toggleSound() {
   soundOn.value = !soundOn.value
   scene?.setSound(soundOn.value)
 }
 
-function openLetter() {
-  if (phase.value !== 'closed' || status.value !== 'ready') return
+function play() {
+  if (!scene || phase.value !== 'closed' || status.value !== 'ready' || locked.value) return
+  notice.value = ''
   phase.value = 'opening'
-  scene?.play()
+  scene.play()
 }
+
+function openLetter() {
+  if (!task) return play()
+  if (locked.value) {
+    notice.value = '火漆尚未解封'
+    return
+  }
+  void task.tryOpen(play)
+}
+
+watch(locked, () => { notice.value = '' })
 
 function reset() {
   notice.value = ''
   phase.value = 'closed'
+  task?.replay()
   scene?.reset()
   nextTick(() => root.value?.querySelector<HTMLElement>('.open')?.focus({ preventScroll: true }))
 }
@@ -64,6 +151,15 @@ onMounted(async () => {
       phase.value = 'open'
       if (!edition.value) nextTick(() => root.value?.querySelector<HTMLElement>('.repeat')?.focus({ preventScroll: true }))
     })
+    if (task) {
+      document.addEventListener('visibilitychange', syncVisibility)
+      window.addEventListener('pageshow', syncVisibility)
+      window.addEventListener('pagehide', suspend)
+      syncVisibility()
+      await Promise.all([cover.value?.decode(), glove.value?.decode()])
+      if (scene) status.value = 'ready'
+      return
+    }
     // Keep the synthetic edition out of both production builds and the public demo.
     if (import.meta.dev && preview) {
       const [{ previewLetter }, component] = await Promise.all([
@@ -92,6 +188,12 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  if (task) {
+    document.removeEventListener('visibilitychange', syncVisibility)
+    window.removeEventListener('pageshow', syncVisibility)
+    window.removeEventListener('pagehide', suspend)
+    suspend()
+  }
   scene?.dispose()
   scene = undefined
   if (cardUrl.value) URL.revokeObjectURL(cardUrl.value)
@@ -99,7 +201,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main ref="root" class="report" :data-arrival="arrival" :class="{ proof: preview, reading: preview && phase === 'open', finished }">
+  <main ref="root" class="report" :data-arrival="arrival" :class="{ proof: preview || personal, reading, finished }">
     <svg width="0" height="0" aria-hidden="true" class="absolute">
       <defs>
         <clipPath id="envelope-flap" clipPathUnits="objectBoundingBox">
@@ -134,7 +236,7 @@ onBeforeUnmount(() => {
       </svg>
     </UButton>
 
-    <MarketingHero class="intro" eyebrow="CODEX ✦ YEAR IN REVIEW" :title="title">
+    <MarketingHero class="intro" :eyebrow="personal ? 'AI CODING ✦ YEAR IN REVIEW' : 'CODEX ✦ YEAR IN REVIEW'" :title="title">
       <template #title>来自 <i>{{ year }}</i> 的一封信</template>
     </MarketingHero>
     <div class="stage">
@@ -149,9 +251,20 @@ onBeforeUnmount(() => {
       </div>
       <div class="letter" :aria-hidden="phase !== 'open'">
         <component
-          :is="reader" v-if="edition" :edition="edition" :open="phase === 'open'"
-          @ready="status = 'ready'" @error="status = 'error'" @replay="reset" @finish="finished = $event"
+          :is="reader" v-if="edition" :edition="edition" :open="reading"
+          @ready="readerStatus('ready')" @error="readerStatus('error')" @replay="reset" @finish="finished = $event"
         />
+        <div v-if="personal && phase === 'open' && !reading" class="relative grid h-full place-items-center text-center">
+          <UiAsyncState :status="paperStatus" title="年度报告加载失败">
+            <template #loading>正在准备年度报告…</template>
+            <template #error>
+              <div role="alert">
+                年度报告加载失败
+                <UButton color="neutral" variant="outline" :disabled="locked" @click="retryPaper">重试</UButton>
+              </div>
+            </template>
+          </UiAsyncState>
+        </div>
         <img v-else-if="cardUrl" :src="cardUrl" :alt="cardDescription(year)" draggable="false">
         <div class="shine" />
       </div>
@@ -173,17 +286,26 @@ onBeforeUnmount(() => {
         <template #error>
           <div class="hint" role="alert">
             来信加载失败
-            <UButton class="retry" color="neutral" variant="outline" :href="`/report/${year}`" external>重试</UButton>
+            <UButton class="retry" color="neutral" variant="outline" :href="personal ? route.fullPath : `/report/${year}`" external>重试</UButton>
           </div>
         </template>
-        <UButton class="open" variant="ghost" aria-label="拆开年度来信" @click="openLetter">
-          <span class="halo" aria-hidden="true" />
-          <span class="hint"><span />轻触火漆，拆开来信<span /></span>
+        <UButton
+          class="open" variant="ghost" :aria-label="locked ? task?.hint.value : '拆开年度来信'"
+          :aria-disabled="locked || undefined" @click="openLetter"
+        >
+          <span v-if="locked" class="hint" role="status">{{ task?.hint.value }}</span>
+          <template v-else>
+            <span class="halo" aria-hidden="true" />
+            <span class="hint"><span />轻触火漆，拆开来信<span /></span>
+          </template>
         </UButton>
       </UiAsyncState>
     </div>
 
-    <div v-if="phase === 'open' && !edition" class="actions">
+    <div v-if="personal && phase === 'open' && !reading" class="actions">
+      <UButton class="repeat" variant="ghost" to="/">返回首页</UButton>
+    </div>
+    <div v-else-if="phase === 'open' && !edition" class="actions">
       <UButton class="repeat" variant="ghost" icon="i-lucide-rotate-ccw" @click="reset">
         再拆一次
       </UButton>

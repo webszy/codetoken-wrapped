@@ -4,7 +4,8 @@ const uploadNotices = {
   ],
   submission: [
     'The collector never uploads data. Your agent will show a summary and ask again before sending the aggregated report JSON to CodeToken Wrapped.',
-    'Only if you agree, it sends token usage, models, sessions, activity, time zone and coverage details. Decline to keep the report local.',
+    'The report includes token usage, models, sessions, activity, time zone and coverage. You can decline and keep it local.',
+    'Optional letters are separate. Each agent sends its name, language and two final sentences only after you approve them. This does not give permission to share them publicly.',
   ],
 } as const
 
