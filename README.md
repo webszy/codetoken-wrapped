@@ -2,7 +2,7 @@
 
 [CodeToken Wrapped](https://wrapped.codetoken.cloud) 统计用户设备上仍可验证的年度 AI 编程用量。首页可选择 Codex、Claude Code、Grok Build CLI、Antigravity 或 All。选择 Antigravity 时分别检查 CLI 和 IDE，只有 All 会发现所有已适配的本地来源。不同来源的实机验证范围见[开发与验收记录](docs/collector-development.md)。
 
-首页复制的 Prompt 指向当前站点的 `/skill.md`。生产发布目标为 [wrapped.codetoken.cloud/skill.md](https://wrapped.codetoken.cloud/skill.md)。Prompt 提供 [Skill 文件](public/skill.md) 和内嵌 Collector 各自的 SHA-256。Agent 下载并校验整份 Skill，再按其说明提取和校验完整脚本。用户只需要兼容的 Node 环境。采集器只读本机用量，在本地校验并输出一份 JSON，不调用业务 API，也不上传数据。
+首页 Prompt 优先使用 [Skill](https://wrapped.codetoken.cloud/skill.md) 中的官方 Collector。缺少兼容 Node 或所选格式确实不受支持时，执行 Agent 可根据[公开采集规范](https://wrapped.codetoken.cloud/collector/spec.md)和 [V1 Schema](https://wrapped.codetoken.cloud/collector/report-v1.schema.json) 用本机已有工具编写独立的只读采集程序。四项资源均须通过 SHA-256 校验，失败立即停止。采集器只生成本地 JSON。只有带任务凭证的外层 Prompt 才能在用户查看摘要并另行同意后提交统计。
 
 ## 本地统计与验证
 
@@ -19,9 +19,11 @@ pnpm collect:wrapped --agent codex --year 2026 --timezone Asia/Shanghai
 
 线上 Worker `codetoken-wrapped` 使用[独立 Nuxt 配置](scripts/home/nuxt.config.ts)和 [wrangler.home.jsonc](wrangler.home.jsonc)。Nuxt 4.5.2 和 Nitro 2.13.4 以 `cloudflare-module` 构建服务端入口 `scripts/home/.output/server/index.mjs`。[首页](https://wrapped.codetoken.cloud/)和[示例报告](https://wrapped.codetoken.cloud/report/2026)由 Worker 按请求渲染，HTML 禁止缓存。报告使用内置演示数据，仅开放 [featuredReportUrl](app/constants/featured-report.ts) 指定的年份。
 
-[发布脚本](scripts/home/prepare.mjs)只把 [Skill](https://wrapped.codetoken.cloud/skill.md) 和所需资源复制到 `dist/home`。[Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/) 优先通过 CDN 分发匹配的文件，未命中的请求交给 Nitro。保留 `ASSETS` 绑定，Clerk 仅在生产构建中启用。Wrapped 的专用 D1 通过 `WRAPPED_DB` 绑定。仅发布[报告任务与凭证接口](docs/stage-06-2-report-tasks.md)，未发布独立采集脚本、支付、数据上传或 Queue。
+[发布脚本](scripts/home/prepare.mjs)将 Skill、采集规范、V1 Schema 和所需资源复制到 `dist/home`。[Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/) 优先分发静态资源。[正式 Worker 入口](scripts/home/worker.ts)处理提交、Queue 和定时对账，其他请求交给 Nitro。保留 `ASSETS` 和专用 D1 的 `WRAPPED_DB` 绑定。首页沿用 [Stage 07.1](docs/stage-07-1-dynamic-prompt.md) 的任务生命周期。[Stage 07.2](docs/stage-07.2-dual-mode-collection-report.md) 只在专属 Prompt 中增加提交步骤。公开预览和 Dev 仍只在本地采集。
 
-- `pnpm build:home` 校验 Skill、Prompt 摘要、登录组件、Worker 入口和静态目录。用 `pnpm exec wrangler deploy --config wrangler.home.jsonc --dry-run` 检查发布包。
+- 编辑 `public/collector/spec.md` 前五节后运行 `pnpm collection:spec`，用官方实现更新第六节的合成样例、V1 字节副本和前端摘要。旧版 `public/collector/schema.json` 只适用于 Codex v0.1。
+- `pnpm test:wrapped` 和 `pnpm test:unit` 的独立对照用例需要 Python 3.9+ 和本机时区数据，无第三方包。该要求仅用于开发验收，用户的 Agent Mode 可选择本机可用语言。
+- `pnpm build:home` 校验 Skill、规范、Schema、Prompt 摘要、登录组件、Worker 入口和静态目录。用 `pnpm exec wrangler deploy --config wrangler.home.jsonc --dry-run` 检查发布包。
 - 本地开发使用 `pnpm dev`。该模式不加载 Clerk，不需要密钥文件。生产包必须运行在配置了 Clerk 的 Worker 上。
 - `pnpm deploy:home` 重新构建并发布到 `wrapped.codetoken.cloud`。
 - 在同一发布目录运行 `pnpm check:skill:http --production --home`，用本次产物核对报告、Skill 和前端脚本。脚本还会检查未发布年份的 Nitro 404 响应以及未开放的路径。此前的客户端实测范围见 [Stage 03.6 验收记录](docs/public-skill-acceptance.md)。
@@ -66,7 +68,7 @@ pnpm dev
 
 Wrapped 的 `pnpm build:home` 不需要密钥。生产 Worker 的[认证中间件](scripts/home/server/auth.ts)按请求读取 `NUXT_PUBLIC_CLERK_PUBLISHABLE_KEY` 和 `NUXT_CLERK_SECRET_KEY`，兼容已有的 `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` 和 `CLERK_SECRET_KEY`。仅公钥进入公开配置。缺失或格式错误会返回 503。请勿在部署时覆盖现有绑定。
 
-Clerk Production 提供 GitHub 和 Google 两种登录方式，使用官方登录弹框。登录和退出返回首页，访客可以复制 Prompt 和查看 Demo。后续业务接口需读取 Clerk 中间件提供的 `event.context.auth({ acceptsToken: 'session_token' })`，仅在 `isAuthenticated` 为真且存在 `userId` 时接受身份。
+Clerk Production 提供 GitHub 和 Google 两种登录方式。访客可以选 Agent、预览 Prompt、查看 Skill 和 Demo。点击 Copy Prompt 后先登录，再确认隐私说明。确认后才创建或复用 2026 年任务。完整 Prompt 含短期提交凭证，只应粘贴给可信的本地 Agent。拥有者接口读取 Clerk 中间件提供的 `event.context.auth({ acceptsToken: 'session_token' })`，仅在 `isAuthenticated` 为真且存在 `userId` 时接受身份。
 
 ## SaaS 模板
 

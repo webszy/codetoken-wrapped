@@ -9,7 +9,7 @@ export function usePromptLogin(
   agent: Ref<RainAgent>, owner: Ref<string | null | undefined>, login: Ref<boolean>,
   openLogin: () => void, consent: () => void,
 ) {
-  let pending: RainAgent | undefined
+  let pending: { agent: RainAgent, until: number } | undefined
   function clear() {
     pending = undefined
     try { sessionStorage.removeItem(key) }
@@ -19,13 +19,13 @@ export function usePromptLogin(
     if (!pending || login.value || owner.value === undefined) return
     const selected = pending
     clear()
-    if (owner.value && selected === agent.value) consent()
+    if (owner.value && selected.agent === agent.value && selected.until > Date.now()) consent()
   }
   function restore() {
     try {
       const saved = JSON.parse(sessionStorage.getItem(key) ?? 'null')
-      if (rainAgents.includes(saved?.agent) && saved.until > Date.now()) {
-        pending = saved.agent
+      if (rainAgents.includes(saved?.agent) && Number.isSafeInteger(saved.until) && saved.until > Date.now()) {
+        pending = saved
         agent.value = saved.agent
       }
       else clear()
@@ -34,12 +34,16 @@ export function usePromptLogin(
     // Let the parent apply the restored v-model before opening consent.
     void nextTick(resume)
   }
-  watch([owner, login], resume, { flush: 'post' })
+  watch([owner, login], ([user, open], [, wasOpen]) => {
+    // Closing while Clerk is still loading is also a cancellation.
+    if (wasOpen && !open && !user) clear()
+    else resume()
+  }, { flush: 'post' })
   function begin() {
     if (owner.value) return consent()
     if (login.value) return
-    pending = agent.value
-    try { sessionStorage.setItem(key, JSON.stringify({ agent: pending, until: Date.now() + lifetime })) }
+    pending = { agent: agent.value, until: Date.now() + lifetime }
+    try { sessionStorage.setItem(key, JSON.stringify(pending)) }
     catch { /* No storage is required for popup sign-in. */ }
     openLogin()
   }

@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { collectorDigest, collectorVersion, skillDigest, skillVersion } from '../app/constants/collector-integrity.ts'
+import { schemaDigest, specDigest } from '../app/constants/collection-integrity.ts'
 import { featuredReportUrl } from '../app/constants/featured-report.ts'
 import { reportYear, skillPath } from '../app/constants/prompt.ts'
 import { builtPublic, findPromptChunk } from './skill-assets.mjs'
@@ -45,8 +46,30 @@ if (sha256(skill) !== skillDigest || programs.length !== 1 || sha256(programs[0]
   throw new Error('Skill or embedded collector integrity failure')
 }
 const path = await findPromptChunk([skillDigest, collectorDigest, skillVersion, collectorVersion, skillPath], root)
-const html = await (await get('/')).text()
+const homepage = await get('/')
+const html = await homepage.text()
 if (home) {
+  for (const [file, expected] of [['/collector/spec.md', specDigest], ['/collector/report-v1.schema.json', schemaDigest]]) {
+    if (sha256(await checkAsset(file)) !== expected || !html.includes(expected)) {
+      throw new Error('Mismatched collection contract: ' + file)
+    }
+  }
+  const privateResponse = response => {
+    const cache = response.headers.get('cache-control') ?? ''
+    if (!/\bprivate\b/i.test(cache) || !/\bno-store\b/i.test(cache)) throw new Error('Missing private cache policy')
+  }
+  privateResponse(homepage)
+  const status = await get('/api/report-tasks/' + crypto.randomUUID(), 401)
+  privateResponse(status)
+  const guest = await status.json()
+  if (guest.success !== false || guest.code !== 'UNAUTHORIZED' || guest.data !== null) {
+    throw new Error('Unexpected guest task response')
+  }
+  // The Skill integrity pins and the interactive task controls can be split
+  // across bundles. Verify both against the same production build.
+  const controls = await findPromptChunk(['/api/report-tasks', 'submissionToken', 'wrapped:pending-agent'], root)
+  if (controls !== path) await checkAsset(controls)
+  console.log('Verified private cache policy, anonymous task denial and task controls')
   if (!html.includes(`href="${featuredReportUrl}"`)) throw new Error('Missing homepage report link')
   const report = await (await get(featuredReportUrl)).text()
   if (!report.includes(origin + featuredReportUrl) || !report.includes('/report/envelope.webp')) {
@@ -56,8 +79,8 @@ if (home) {
     throw new Error('Invalid homepage Prompt')
   }
   for (const page of [html, report]) {
-    if (!page.includes('pk_live_') || /sk_(live|test)_|CLERK_SECRET_KEY|secretKey/i.test(page)) {
-      throw new Error('Invalid public Clerk configuration')
+    if (!page.includes('pk_live_') || /sk_(live|test)_|CLERK_SECRET_KEY|secretKey|ctw1_[a-f0-9]{64}/i.test(page)) {
+      throw new Error('Invalid public configuration or exposed credential')
     }
   }
   console.log('Verified featured report', featuredReportUrl)

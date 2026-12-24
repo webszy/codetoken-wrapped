@@ -10,6 +10,7 @@ import { usePromptLogin } from '../app/composables/usePromptLogin.ts'
 import { writePrompt } from '../app/utils/prompt-clipboard.ts'
 import { createTaskPrompt, wrappedOrigin } from '../app/constants/prompt.ts'
 import { collectorDigest, skillDigest } from '../app/constants/collector-integrity.ts'
+import { schemaDigest, specDigest } from '../app/constants/collection-integrity.ts'
 import { rainAgents, type RainAgent } from '../app/constants/rain-content.ts'
 
 function replace(t: TestContext, target: object, key: string, value: unknown) {
@@ -49,7 +50,8 @@ async function setup(t: TestContext) {
         : id ? await getTask(db, user, id) : await createTask(db, user, payload.agent)
     if (!data || data.error) return Response.json({}, { status: 409 })
     last = data.taskId
-    return Response.json({ success: true, data })
+    const status = 'reused' in data && !data.reused ? 201 : 200
+    return Response.json({ success: true, data }, { status })
   })
   return { state, agent, owner, db, calls, sql: f.sql, id: () => last }
 }
@@ -98,6 +100,38 @@ test('login cancellation, popup and redirect only resume consent and never creat
   assert.deepEqual(calls, [])
 })
 
+test('cancelling before Clerk loads or leaving a popup open past the deadline clears the pending action', async (t) => {
+  const agent = ref<RainAgent>('claude')
+  const owner = ref<string | null>()
+  const open = ref(false)
+  let stored = ''
+  replace(t, globalThis, 'sessionStorage', {
+    setItem: (_: string, value: string) => { stored = value }, removeItem: () => { stored = '' },
+  })
+  let consent = 0
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  const flow = scope.run(() => usePromptLogin(agent, owner, open, () => { open.value = true }, () => { consent++ }))!
+  flow.begin()
+  await nextTick()
+  open.value = false
+  await nextTick()
+  assert.equal(stored, '')
+  owner.value = 'synthetic'
+  await nextTick()
+  assert.equal(consent, 0)
+  owner.value = null
+  flow.begin()
+  await nextTick()
+  const until = JSON.parse(stored).until
+  t.mock.method(Date, 'now', () => until)
+  open.value = false
+  owner.value = 'synthetic'
+  await nextTick()
+  assert.equal(consent, 0)
+  assert.equal(stored, '')
+})
+
 test('five selections use the issued task, validated scope, real paths and identical clipboard text', async (t) => {
   const { state, agent, owner, calls, id, db } = await setup(t)
   let copied = ''
@@ -110,10 +144,13 @@ test('five selections use the issued task, validated scope, real paths and ident
     assert.ok(copied === state.text.value)
     const parameter = source === 'claude' ? 'claude-code' : source === 'grok' ? 'grok-cli' : source
     for (const pin of [skillDigest, collectorDigest, wrappedOrigin + '/skill.md', '--agent ' + parameter + ' --year 2026',
-      wrappedOrigin + '/api/report-tasks/' + id() + '/submit', 'Do not upload anything', 'Expires at (UTC)']) {
+      wrappedOrigin + '/api/report-tasks/' + id() + '/submit', 'Expires at (UTC)', specDigest, schemaDigest,
+      'Script Mode', 'Agent Mode', 'Wait for my explicit Yes', '110000', '120000', 'Retry-After', 'CONTENT_CONFLICT']) {
       assert.ok(copied.includes(pin))
     }
-    assert.ok(!/synthetic|Clerk|sk_live_|session_token|curl |method:.*POST/i.test(copied))
+    assert.ok(!/synthetic|Clerk|sk_live_|session_token|curl /i.test(copied))
+    assert.equal(copied.match(/ctw1_[a-f0-9]{64}/g)?.length, 1)
+    assert.equal(copied.match(/method:"POST"/g)?.length, 1)
     const token = copied.match(/ctw1_[a-f0-9]{64}/)?.[0]
     assert.ok(token)
     assert.ok(await verifySubmissionToken(db, { id: id(), clerkUserId: owner.value!, agent: source, year: 2026 }, token))
@@ -139,6 +176,68 @@ test('double click admits once, repeat checks status, reload requires deliberate
   assert.equal((await getTask(db, 'synthetic', id()))?.tokenVersion, 2)
   assert.ok(await state.prepare() === current)
   assert.deepEqual(calls, ['create', 'read', 'create', 'read', 'reissue', 'read'])
+})
+
+test('lost creation response recovers a pending task without rotating or cancelling it automatically', async (t) => {
+  const { state, id, db, calls } = await setup(t)
+  const service = fetch
+  replace(t, globalThis, 'fetch', async (...args: Parameters<typeof fetch>) => {
+    await service(...args)
+    throw new Error('lost response')
+  })
+  assert.equal(await state.prepare(), undefined)
+  const original = id()
+  replace(t, globalThis, 'fetch', service)
+  assert.equal(await state.prepare(), undefined)
+  assert.equal(id(), original)
+  assert.equal(state.decision.value?.canCancel, true)
+  assert.equal(state.decision.value?.action, 'reissue')
+  assert.doesNotMatch(state.decision.value!.description, /original data/)
+  assert.deepEqual(calls, ['create', 'create', 'read'])
+  await state.prepare('cancel')
+  assert.equal((await getTask(db, 'synthetic', original))?.status, 'expired')
+  assert.equal(calls.at(-1), 'cancel')
+  assert.equal(state.text.value, '')
+  assert.ok(await state.prepare('create'))
+  assert.notEqual(id(), original)
+})
+
+test('a temporary status error hides the prompt until the same generation is confirmed', async (t) => {
+  const { state, calls, db, id } = await setup(t)
+  const original = await state.prepare()
+  assert.ok(original)
+  const service = fetch
+  for (const status of [503, 429]) {
+    replace(t, globalThis, 'fetch', async () => Response.json({}, { status }))
+    assert.equal(await state.prepare(), undefined)
+    assert.equal(state.text.value, '')
+    replace(t, globalThis, 'fetch', service)
+    if (status === 503) assert.ok(await state.prepare() === original)
+  }
+  await reissueToken(db, 'synthetic', id(), 1)
+  assert.equal(await state.prepare(), undefined)
+  assert.equal(state.text.value, '')
+  assert.equal(state.decision.value?.action, 'reissue')
+  assert.deepEqual(calls, ['create', 'read', 'read'])
+})
+
+test('metadata cannot supply a credential and creation requires a 201 with a ticket', async (t) => {
+  const { state, id } = await setup(t)
+  assert.ok(await state.prepare())
+  const data = { taskId: id(), tokenVersion: 1, year: 2026, agent: 'all', status: 'awaiting_upload',
+    expiresAt: new Date(Date.now() + 60000).toISOString(), submissionToken: 'ctw1_' + randomToken() }
+  for (const response of [
+    Response.json({ success: true, data }),
+    Response.json({ success: true, data: { ...data, reused: true } }),
+    Response.json({ success: true, data: { ...data, reused: false } }),
+    Response.json({ success: true, data: { ...data, reused: false, submissionToken: undefined } }, { status: 201 }),
+  ]) {
+    replace(t, globalThis, 'fetch', async () => response)
+    assert.equal(await state.prepare(), undefined)
+    assert.ok(state.notice.value)
+    assert.equal(state.text.value, '')
+    state.reset()
+  }
 })
 
 test('expired prompt is removed, explicit renewal respects the server generation', async (t) => {

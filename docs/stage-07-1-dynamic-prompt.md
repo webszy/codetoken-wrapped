@@ -4,9 +4,22 @@
 
 ## 范围
 
-负责人已自行完成 Clerk 账号登录验收，并明确本轮生产测试只读，登录态复制由负责人自行验收。06.V 里尚未单独确认的双账号隔离、会话失效和真实提交链路维持原状态。07.1 只把任务凭证接入 Prompt，保留本地采集，不执行统计上传、寄语提交或报告展示联动。
+**开发和生产发布已完成，登录后建任务与复制专属 Prompt 待负责人验收。** 负责人已自行确认 Clerk 账号登录，并于 2026-12-24 UTC 确认本轮生产验收只读。06.V 中双账号隔离、会话失效和真实提交链路维持原验收状态。07.1 保留本地采集，没有上传报告 JSON、提交寄语或接入报告展示。
 
 ## 修改文件
+
+仓库基线 `a65e0e4` 已有 07.1 主流程。本轮在以下六个文件中补充异常处理、复用逻辑、验收和说明。
+
+| 本轮文件 | 改动 |
+| --- | --- |
+| [usePromptLogin.ts](../app/composables/usePromptLogin.ts) | Clerk 加载期间关闭弹窗也清理待恢复操作。弹窗与重定向共用十分钟期限 |
+| [usePromptTask.ts](../app/composables/usePromptTask.ts) | 区分首次签发、复用、查询和重签响应。短暂查询失败后允许重新核验，按服务端许可提供取消入口 |
+| [wrapped-prompt.test.ts](../scripts/wrapped-prompt.test.ts) | 模拟真实 201 和 200 的区别，增加登录取消、响应丢失、短暂故障与非法凭证来源四项回归 |
+| [check-skill-http.mjs](../scripts/check-skill-http.mjs) | 检查首页私有缓存策略、匿名任务访问、任务交互脚本与公开 HTML |
+| [README.md](../README.md) | 订正访客复制权限、生产入口和采集边界 |
+| [本报告](stage-07-1-dynamic-prompt.md) | 更新发布版本与各项验收证据 |
+
+### 基线已有的 07.1 实现
 
 | 文件 | 本阶段改动 |
 | --- | --- |
@@ -30,16 +43,18 @@
 3. 新任务或明确重签得到有效凭证后，前端校验任务 ID、Agent、年份、代次、凭证格式和有效期，并在浏览器内存中生成专属文本。展开的 Full prompt 与剪贴板使用同一字符串。剪贴板拒绝时不显示 Copied，保留有效文本供手动复制。
 4. 本地 Dev 不安装 Clerk，不调用任务接口。沿用原有本地采集预览与隐私确认复制，不生成测试身份或提交凭证。
 
+成功响应为 `{ success: true, data }`，错误响应为 `{ success: false, data: null, code }`。下表为前端使用的接口，写操作在内存库与模拟 HTTP 中验证。生产仅匿名 GET 随机任务 ID，未对生产发起业务 POST。
+
 | 服务端接口 | 请求与前端处理 |
 | --- | --- |
 | POST /api/report-tasks | 仅发送 `{"agent":"all"}` 或其他受支持选项。201 新建响应含 submissionToken，200 复用只含元数据。读取 taskId、agent、year、status、expiresAt、tokenVersion、reused |
 | GET /api/report-tasks/:id | 已知任务再次复制或发现复用任务时查询。依据状态、代次、isCurrent、canCancel、recoverable 决定可用操作，无后台轮询 |
 | POST /api/report-tasks/:id/reissue | 仅在用户选择 Reissue & Copy Prompt 后提交当前 tokenVersion。成功须为同一任务且代次恰好增加 1。旧凭证失效，原预留摘要与任务意图不变 |
-| POST /api/report-tasks/:id/cancel | 仅在可恢复、可取消且用户再次明确确认后提交当前 tokenVersion。旧任务进入 expired。创建下一任务仍需另行确认 |
+| POST /api/report-tasks/:id/cancel | 待上传任务须有 canCancel。在途任务还须有 recoverable。用户再次确认才发送 `{"tokenVersion":1}` 等当前代次。响应须为 cancelled=true、expired 且代次加一。新建仍需另行确认 |
 
 同一页面重复点击只允许一个请求流程。仍在等待上传、代次和截止时间吻合时复用内存凭证。刷新或切换 Agent 后如服务端复用未完成任务，原明文不可取回，提示用户明确重签。queued、processing 不发放新凭证。已知任务 ready、failed 或已关闭时提示当前结果，必须明确选择新建。没有全量历史查询接口，刷新后仅能由创建接口发现活动任务。若上一任务已完成，用户再次同意创建时可能签发新任务，旧成果继续保留。
 
-401 提示刷新并重新登录，409 提示任务已变化或忙碌，429 提示等待。网络、超时、格式或归属范围异常均不复制公开预览作为替代。切换 Agent、账户、离开或卸载页面时清理专属文本并忽略迟到响应。截止时间按服务端返回值展示为 UTC，页面在计时到期和重新获焦时检查。系统剪贴板及已粘贴到 Agent 的文本不会被网站远程清除。
+401 提示刷新并重新登录，409 提示任务已变化或忙碌，429 提示等待。网络、超时、格式或归属范围异常均不会触发复制。已知任务查询遇到网络异常、429 或 5xx 时隐藏专属文本，下次查询确认同一任务、同一代次、同一未过期截止时间和等待上传状态后方可复用。401、格式错误、切换 Agent 或账号、离开或卸载页面时清除内存中的专属文本。已取消操作的迟到响应会被忽略。截止时间以 UTC 展示，到期和重新获焦时检查。系统剪贴板及已粘贴到 Agent 的文本不会被网站远程清除。
 
 ## 专属 Prompt
 
@@ -59,28 +74,30 @@
 
 | 检查 | 结果 |
 | --- | --- |
-| pnpm test:unit | PASS · 314/314，无跳过 |
-| pnpm test:wrapped、pnpm test:collector | PASS · 94/94、60/60，计入全量 |
-| 新增 07.1 专项 | PASS · 8/8，计入 Wrapped |
+| pnpm test:unit | PASS · 318/318，无跳过 |
+| pnpm test:wrapped、pnpm test:collector | PASS · 98/98、60/60，计入全量 |
+| 07.1 专项 | PASS · 12/12，计入 Wrapped |
 | 项目、Worker、Wrapped server / node 和 Collector 类型检查 | PASS |
-| Lint、registry:check | PASS |
-| pnpm build:home、Wrangler dry-run | PASS · 54 个发布资源。扫描 34 个文本类文件，未检出明文提交凭证或 Clerk 私钥模式 |
-| V1、Skill、Collector | PASS · 与 06.F 摘要一致，V1 与初始同摘要文件 cmp 一致 |
+| Lint、registry:check | PASS · 使用仓库已安装的 Nuxt ESLint 可执行目录的真实路径。注册表共 7 个组件 |
+| pnpm build:home、Wrangler dry-run | PASS · 54 个发布资源。未检出明文提交凭证或 Clerk 私钥模式 |
+| V1、Skill、Collector | PASS · 三者 SHA-256 与 06.F 记录一致 |
 
 新增用例在隔离内存库调用现有 Drizzle 任务服务，通过模拟 HTTP 和剪贴板验证登录取消、登录后只到确认、五种 Agent 的凭证绑定与文本一致性、双击与重签、过期、在途与完成状态、主动取消、账号或来源变化、网络异常、剪贴板拒绝与非法响应。没有模拟生产账号登录，也没有将服务层测试计作真实浏览器写入验收。
 
+本地复用已运行的 Nuxt Dev 服务。组件页显示 Ready、Loading、Empty 和 Error。选择 Codex 后取消隐私确认仍保留选择，未显示 Copied。再次确认后 Chrome 和内置浏览器均显示 Copied。两者的自动化虚拟剪贴板均为空，粘贴工具也报告无可粘贴数据。Safari 补测前浏览器工具会话失效，系统剪贴板逐字读回未验证。模拟剪贴板的两种写入路径均已核对文本一致性。
+
 ## 生产发布和验收
 
-**已发布，登录态复制待负责人验收。** 现有 Worker `codetoken-wrapped` 版本 `7b03e9b2-5865-4c6a-bd60-b70d3d736804` 承接 100% 流量。沿用 wrangler.home.jsonc 和 --keep-vars。未创建新基础设施或执行迁移。
+现有 Worker `codetoken-wrapped` 从 `9037ea36-2e40-4c9e-a5d0-f34ea03d147f` 更新到 `5d98da4f-d507-48f3-98e4-48cb5795d33d`。Wrangler 回读新版本承接 100% 流量。沿用 `wrangler.home.jsonc` 和 `--keep-vars`。未创建新基础设施或执行迁移。
 
 | 验收项 | 结果 |
 | --- | --- |
-| 生产资源一致性 | PASS · 切换初期一次验收失败，首页短暂引用旧脚本，两个新脚本曾返回 404。未改校验规则或再次部署。随后四个关键 JS 均返回 200 且逐字节匹配，正式根路径的 pnpm check:skill:http --production --home 复查通过 |
+| 生产资源一致性 | PASS · `pnpm check:skill:http --production --home` 通过。任务交互脚本 BIsrTLWb.js 与 Prompt 常量脚本 75dZbzNr.js 均为 200 且逐字节匹配。Skill v1.2.0 与内嵌 Collector v1.1.0 的摘要匹配 |
 | 访客 Agent 与预览 | PASS · 正式浏览器实测五项采集参数及 2026 年，均无专属凭证。Claude 预览明确禁止上传 |
 | 访客复制和取消 | PASS · 选择 Claude，展开并点 Copy Prompt，出现 GitHub、Google 登录入口。关闭后 Claude 仍选中，完整预览逐字相同，未显示 Copied |
-| 公开资源及私有状态 | PASS · 首页、Skill、Demo、信封资源、Prompt 包通过。匿名读取任务与来信状态均为 401，带 private, no-store |
-| D1、Queue 及 Cron | PASS · 发布前及访客检查后均有 3 份报告、4 个任务、3 条提交预留、2 份正文和 4 封来信。结构 24/24，关系异常为 0。主队列批量 10、并发 2、等待 5 秒、重试 3 次、延迟 30 秒。死信消费者和每 10 分钟 Cron 保持原配置 |
-| 登录后创建、重复复制、真实重签、取消及系统剪贴板 | NOT VERIFIED · 负责人要求本轮生产测试只读。本次未使用已登录账号，也未对生产任务发起写请求 |
+| 公开资源及私有状态 | PASS · 首页、Skill、Demo 和信封资源可用。匿名读取任务返回 401 UNAUTHORIZED，data 为 null。首页和任务响应均带 private, no-store |
+| 绑定与触发器 | PASS · 发布前后版本的 Clerk 绑定名、D1 标识、Queue 生产者、ASSETS 与五项限流绑定一致。发布输出确认主队列和死信队列消费者及每十分钟 Cron。未查生产业务正文或更改消费参数 |
+| 登录后创建、重复复制、真实重签、取消及系统剪贴板 | NOT VERIFIED · 按负责人确认的只读范围，未使用生产账号发起业务写请求或直接写入 D1。登录后建任务与复制由负责人验收 |
 
 ## 负责人验收路径
 

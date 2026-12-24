@@ -30,11 +30,14 @@ assert.equal(config.name, 'codetoken-wrapped')
 assert.equal(config.keep_vars, true, 'Preserve dashboard bindings')
 assert.equal(config.routes[0].pattern, 'wrapped.codetoken.cloud')
 await findPromptChunk([skillDigest, collectorDigest, skillVersion, collectorVersion, skillPath], source)
-assert.deepEqual(await readFile(new URL('skill.md', source)), await readFile(new URL('../../public/skill.md', import.meta.url)))
+const collectionFiles = ['skill.md', 'collector/spec.md', 'collector/report-v1.schema.json']
+for (const name of collectionFiles) {
+  assert.deepEqual(await readFile(new URL(name, source)), await readFile(new URL('../../public/' + name, import.meta.url)))
+}
 
 // Asset-first routing must never skip Clerk or serve cached session state.
 const files = [
-  'skill.md', 'codetoken-logo.svg',
+  ...collectionFiles, 'codetoken-logo.svg',
   'login/envelope.webp', 'login/mont-regular.woff', 'login/mont-bold.woff', 'login/google.svg', 'login/github.svg',
   'report/envelope.webp', 'report/hand.webp', 'report/font-licenses.txt',
   'report/noto-serif.woff2', 'report/cormorant.woff2', 'report/cormorant-italic.woff2',
@@ -58,8 +61,8 @@ let accountIncluded = false
 let userButtonIncluded = false
 for (const path of files) {
   const contents = await readFile(new URL(path, source))
-  if (/sk_(live|test)_|CLERK_SECRET_KEY/.test(contents.toString('latin1'))) {
-    throw new Error('Possible private Clerk configuration in ' + path)
+  if (/sk_(live|test)_|CLERK_SECRET_KEY|ctw1_[a-f0-9]{64}/.test(contents.toString('latin1'))) {
+    throw new Error('Possible private credential in ' + path)
   }
   if (path.endsWith('.js') && contents.includes('mountSignIn')) signInIncluded = true
   if (path.endsWith('.js') && contents.includes('My Link')) accountIncluded = true
