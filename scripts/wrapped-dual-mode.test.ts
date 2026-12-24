@@ -29,7 +29,7 @@ test('the public contract is pinned, matches V1 and keeps unauthenticated prompt
   assert.equal(hash(spec), specDigest)
   assert.equal(schema, await readFile('shared/wrapped/report-v1.schema.json', 'utf8'))
   assert.equal(blocks.length, 8)
-  const preview = createWrappedPrompt(wrappedOrigin, 'all')
+  const preview = createWrappedPrompt(wrappedOrigin, 'codex')
   for (const value of [schemaDigest, specDigest, '/collector/spec.md', '/collector/report-v1.schema.json',
     'never fall back around it', 'Do not combine modes', 'Do not upload anything']) assert.ok(preview.includes(value))
   assert.doesNotMatch(preview, /submitApproved|Authorization|ctw1_|\/submit|\/api\//)
@@ -62,24 +62,24 @@ async function compare(home: string, choice: Choice, timeZone = 'UTC') {
   return { official, independent }
 }
 
-for (const [index, total] of [120, 215, 7, null].entries()) {
+for (const [index, total] of [120, 95, 7, null].entries()) {
   test('public example ' + (index + 1) + ' reproduces the same report without Node', async (t) => {
     const { home, file } = await fixture(t)
     for (const [path, rows] of Object.entries(blocks[2 * index])) {
       assert.match(path, /^\.(codex|claude)\/[a-zA-Z0-9/-]+\.jsonl$/)
       await file(path, rows as unknown[])
     }
-    const agent = index === 1 ? 'all' : 'codex'
+    const agent = index === 1 ? 'claude-code' : 'codex'
     const { official, independent } = await compare(home, agent)
     assert.deepEqual(official, blocks[2 * index + 1])
     assert.equal(independent.summary.tokens.totalTokens, total)
-    const admitted = await normalize(independent, { agent, year: 2026 })
+    const admitted = await normalize(independent, { agent: index === 1 ? 'claude' : 'codex', year: 2026 })
     assert.equal(admitted.error, total === null ? 'NO_USABLE_DATA' : undefined)
     if (index === 1) {
-      assert.deepEqual(independent.summary.tokens, { totalTokens: 215, inputTokens: 185, outputTokens: 30,
-        cachedReadTokens: 80, cacheCreationTokens: 15, reasoningTokens: null })
-      assert.equal(independent.activity.longestStreak, 2)
-      assert.equal(independent.coverage.tokenCoverage.reasoningTokens, 'partial')
+      assert.deepEqual(independent.summary.tokens, { totalTokens: 95, inputTokens: 85, outputTokens: 10,
+        cachedReadTokens: 20, cacheCreationTokens: 5, reasoningTokens: null })
+      assert.equal(independent.activity.longestStreak, 1)
+      assert.equal(independent.coverage.tokenCoverage.reasoningTokens, 'none')
     }
     if (index === 2) {
       assert.equal(independent.coverage.status, 'partial')
@@ -109,15 +109,10 @@ test('all five sources, fingerprinted imports, redaction and single-source scope
     db.prepare('INSERT INTO gen_metadata VALUES(?,?)').run(0, blob)
     db.close()
   }
-  for (const [choice, total] of [['codex', 120], ['claude-code', 95], ['grok-cli', 10], ['antigravity', 36], ['all', 261]] as const) {
+  for (const [choice, total] of [['codex', 120], ['claude-code', 95], ['grok-cli', 10], ['antigravity', 36]] as const) {
     const { independent } = await compare(home, choice, 'Asia/Shanghai')
     assert.equal(independent.summary.tokens.totalTokens, total)
-    if (choice === 'all') {
-      assert.equal(independent.coverage.agents.length, 5)
-      assert.equal(independent.summary.sessions, 4)
-      assert.equal(independent.summary.modelRequests, 4)
-      assert.equal(independent.activity.mostActiveHour, 9)
-    }
+    assert.equal(independent.coverage.agents.length, choice === 'antigravity' ? 2 : 1)
   }
 })
 
@@ -159,15 +154,29 @@ test('the exact outer prompt gates transport, posts only approved bytes and pers
       return upload(request, f.env, f.id)
     }
     let now = Date.now()
-    const submit = runInNewContext(code + '\nsubmitApproved', {
+    const { submitApproved: submit, reviewReport } = runInNewContext(code + '\n({submitApproved,reviewReport})', {
       // Use the validator's JSON realm. V1 rejects objects with foreign prototypes.
       JSON, crypto, TextDecoder, Uint8Array, AbortSignal, fetch: transport, Date: { now: () => now, parse: Date.parse },
     })
     const bytes = Buffer.from(JSON.stringify(report))
-    const digest = hash(bytes)
+    const mode = report === independent ? 'Agent Mode' : 'Script Mode'
+    const review = await reviewReport(bytes, mode, (r: unknown) => validateReport(r).ok)
+    const digest = review.hash
+    assert.equal(digest, hash(bytes))
+    assert.equal(review.tokens.totalTokens, report.summary.tokens.totalTokens)
+    assert.equal(review.tokens.cachedReadTokens, report.summary.tokens.cachedReadTokens ?? 'Unknown')
+    assert.equal(review.bytes, bytes.byteLength)
+    assert.equal(review.timeZone, report.metadata.timeZone)
+    assert.equal(review.activeDays, report.activity.activeDays)
+    assert.equal(review.longestStreak, report.activity.longestStreak)
+    assert.equal(review.endpoint, wrappedOrigin + '/api/report-tasks/' + f.id + '/submit')
+    assert.equal(review.mode, mode)
+    assert.equal(calls, 0)
     const run = (body = bytes, approved = true, pin = digest) =>
       submit(body, pin, approved, f.token, (r: unknown) => validateReport(r).ok)
-    assert.equal(await run(bytes, false), 'DECLINED')
+    for (const answer of [false, undefined, 'View Full JSON', 'No, Keep It Local']) {
+      assert.equal(await submit(bytes, digest, answer, f.token, () => true), 'DECLINED')
+    }
     assert.equal(await run(Buffer.alloc(110001)), 'INVALID_SIZE')
     assert.equal(await run(Buffer.from('{}')), 'CHANGED')
     for (const extra of [{ path: secret }, { daily: [] }, { agents: [] }, { selection: { mode: 'auto' } }]) {

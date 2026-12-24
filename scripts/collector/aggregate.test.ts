@@ -5,7 +5,7 @@ import { clean } from './clean.ts'
 import { dispatch } from './dispatch.ts'
 import { at, detail, fixture, meta, turn } from './testing.ts'
 
-test('multi-agent time, session fallback, models and unknown shares reconcile independently', async (t) => {
+test('single-product time, session fallback, models and unknown shares reconcile independently', async (t) => {
   const { options, file, threads } = await fixture(t)
   await file('.codex/sessions/rollout-one.jsonl', [meta('a'), turn('t'), detail('x'),
     detail('y', {}, '2026-01-02T01:00:00Z')])
@@ -16,16 +16,16 @@ test('multi-agent time, session fallback, models and unknown shares reconcile in
       input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 60, cache_creation_input_tokens: 30,
     } },
   }])
-  const r = aggregate(clean(await dispatch('all', options)))
-  assert.equal(r.summary.tokens.totalTokens, 440)
+  const r = aggregate(clean(await dispatch('codex', options)))
+  assert.equal(r.summary.tokens.totalTokens, 320)
   assert.equal(r.summary.tokens.inputTokens, null)
-  assert.equal(r.summary.sessions, 3)
+  assert.equal(r.summary.sessions, 2)
   assert.equal(r.summary.modelCount, 1)
-  assert.equal(r.models.length, 2)
+  assert.equal(r.models.length, 1)
   assert.equal(r.activity.activeDays, 2)
   assert.equal(r.activity.longestStreak, 2)
-  assert.equal(r.activity.peakDayTokens, 240)
-  assert.equal(r.hourly[0]!.activityEvents, 3)
+  assert.equal(r.activity.peakDayTokens, 120)
+  assert.equal(r.hourly[0]!.activityEvents, 2)
   assert.equal(r.unattributed.models[0]!.tokens.totalTokens, 80)
   assert.equal(r.unattributed.date!.tokens.totalTokens, 80)
   assert.equal(r.unattributed.hour!.tokens.totalTokens, 80)

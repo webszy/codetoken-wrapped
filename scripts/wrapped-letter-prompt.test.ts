@@ -19,7 +19,7 @@ import { parseLetter } from './home/letters/content.ts'
 import { uploadLetter } from './home/letters/upload.ts'
 import { upload } from './home/upload.ts'
 import { randomToken, sha256 } from './home/credential.ts'
-import { synthetic } from './home/synthetic.ts'
+import { synthetic, syntheticSources } from './home/synthetic.ts'
 import { sample } from './home/synthetic-letters.ts'
 
 const ticket = () => ({
@@ -34,7 +34,6 @@ test('one canonical spec in the verified Skill, isolated prompts, generation and
   assert.equal(await sha256(skill), skillDigest)
   assert.equal(skill.split(spec).length, 2)
   assert.equal(await sha256(read('public/collector/wrapped.mjs')), collectorDigest)
-  assert.equal(collectorDigest, '8c1c3f6bbc2c8ae7037c464e605a0e341f63e9a60f6f0cdd912d05466146787e')
   assert.equal(await sha256(read('shared/wrapped/report-v1.schema.json')), 'c44822e88a1ac26c42e14fd14265808e6c0f539679eaed5624f329d63c5f0030')
   for (const phrase of ['AI year-end letters', 'Letter output contract', 'With little or no memory',
     '200 Unicode code points', 'Never impersonate', 'Agent Mode', 'Script Mode']) assert.ok(skill.includes(phrase))
@@ -102,11 +101,11 @@ async function setup(t: TestContext) {
   t.after(() => scope.stop())
   const ui = scope.run(() => useLetterPrompt(owner))!
   const requests: string[] = []
-  const published = async (count = 5) => {
-    const task = await createTask(orm, owner.value!, count === 1 ? 'codex' : 'all')
+  const published = async (product: Product = 'codex') => {
+    const task = await createTask(orm, owner.value!, product)
     const response = await upload(new Request(wrappedOrigin + '/api/report-tasks/' + task.taskId + '/submit', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + task.submissionToken },
-      body: JSON.stringify(synthetic(count, 2, false, 5)),
+      body: JSON.stringify(synthetic([...syntheticSources[product]], 2, false, 5)),
     }), f.env, task.taskId)
     assert.equal(response.status, 202)
     await f.deliver([f.messages.pop()!])
@@ -144,18 +143,16 @@ async function setup(t: TestContext) {
   return { ...f, db, owner, ui, published, requests, send, slot }
 }
 
-test('ready report → four individual prompts → actual upload handlers → queue → private identical text', async (t) => {
+test('four reports → four individual prompts → actual upload handlers → queue → private identical text', async (t) => {
   const { ui, published, slot, send, db, messages, deliver, requests } = await setup(t)
-  const report = await published()
-  await ui.load()
-  assert.equal(requests.length, 2)
-  assert.equal(ui.current.value!.slots.length, 4)
-  const saved = await getReportBody(db, 'letter-test', report.reportId, ui.current.value!.version, report.taskId)
-  assert.ok(saved)
-  const data = toPersonalLetterData(saved.report)
-  let received = 0
   const used = new Set<string>()
   for (const product of products) {
+    const report = await published(product)
+    await ui.load()
+    assert.deepEqual(ui.current.value!.slots.map(row => row.agent), [product])
+    const saved = await getReportBody(db, 'letter-test', report.reportId, ui.current.value!.version, report.taskId)
+    assert.ok(saved)
+    const data = toPersonalLetterData(saved.report)
     const row = slot(product)
     assert.equal(row.taskId, null)
     const first = ui.prepare(row, 'create')
@@ -165,8 +162,12 @@ test('ready report → four individual prompts → actual upload handlers → qu
     const token = prompt.match(/ctl1_[a-f0-9]{64}/)![0]
     assert.ok(!used.has(token) && !prompt.includes(report.submissionToken!))
     used.add(token)
-    const input = sample(product)
+    const draft = sample(product)
+    const input = { ...draft, outlook: '愿你的星图项目在新的一年里找到更多同行者。' }
     const post = send(prompt)
+    assert.equal(await post(input, true, product, token, JSON.stringify(draft)), 'CHANGED')
+    assert.equal(await post(input, false), 'DECLINED')
+    assert.equal(messages.length, 0)
     assert.equal(await post(input), 'queued')
     assert.equal(await post(input), 'queued')
     assert.equal(messages.length, 1)
@@ -174,11 +175,11 @@ test('ready report → four individual prompts → actual upload handlers → qu
     await deliver([messages.pop()!])
     assert.equal(await post(input), 'received')
     const current = await collection(db, 'letter-test', report.reportId)
-    assert.equal(current!.received, ++received)
+    assert.equal(current!.received, 1)
     const { agent, ...body } = input
     assert.deepEqual(current!.slots.find(s => s.agent === agent)!.letter, body)
     const view = readLetters(current!, saved, data)
-    assert.equal(view.letters.length, received)
+    assert.equal(view.letters.length, 1)
     assert.deepEqual(view.letters.at(-1), {
       agent, language: body.language, date: data.through, message: body.retrospective + '\n' + body.outlook,
     })
@@ -187,13 +188,13 @@ test('ready report → four individual prompts → actual upload handlers → qu
     assert.equal(ui.text.value, '')
   }
   const before = requests.length
-  assert.equal(await ui.prepare(slot('codex'), 'replace'), undefined)
+  assert.equal(await ui.prepare(slot('grok'), 'replace'), undefined)
   assert.equal(requests.length, before)
 })
 
 test('owner-only deliberate rotation, stale task rejection and no automatic replacement', async (t) => {
   const { ui, published, slot, send, owner, requests } = await setup(t)
-  const first = await published(1)
+  const first = await published()
   await ui.load()
   assert.deepEqual(ui.current.value!.slots.map(row => row.agent), ['codex'])
   const a = (await ui.prepare(slot('codex'), 'create'))!
@@ -206,7 +207,7 @@ test('owner-only deliberate rotation, stale task rejection and no automatic repl
   ui.reportTaskId.value = first.taskId
   await ui.load()
   assert.ok(ui.notice.value && !ui.current.value)
-  await published()
+  await published('grok')
   await ui.load()
   const pending = ui.prepare(slot('grok'), 'create')
   owner.value = null
@@ -218,7 +219,7 @@ test('owner-only deliberate rotation, stale task rejection and no automatic repl
 
 test('unknown dispatch preserves the original on reissue, explicit replacement fences old delivery', async (t) => {
   const { ui, published, slot, send, queue, sql, messages, deliver, db } = await setup(t)
-  const task = await published(1)
+  const task = await published()
   await ui.load()
   const original = (await ui.prepare(slot('codex'), 'create'))!
   const dispatch = queue.send
@@ -251,7 +252,7 @@ test('untrusted or reused responses cannot mint a prompt, skip does no writes', 
   let response = { ...meta, tokenVersion: 1, status: 'awaiting_letter', reused: true }
   t.mock.method(globalThis, 'fetch', async (path: string, init: RequestInit) => {
     const data = path.endsWith(id)
-      ? { taskId: id, reportId: meta.reportId, year: 2026, version: 3, isCurrent: true, status }
+      ? { taskId: id, reportId: meta.reportId, agent: 'codex', year: 2026, version: 3, isCurrent: true, status }
       : path.endsWith('/letters') ? { year: 2026, version: 3, reportId: meta.reportId, slots, expected: 1 } : response
     if (init.method === 'POST') mutations++
     return Response.json({ success: true, data }, { status: init.method === 'POST' && !response.reused ? 201 : 200 })

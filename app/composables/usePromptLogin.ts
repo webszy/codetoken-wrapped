@@ -1,15 +1,15 @@
 import { nextTick, watch, type Ref } from 'vue'
-import { rainAgents, type RainAgent } from '../constants/rain-content.ts'
+import { isProduct, type Product } from '../../shared/wrapped/products.ts'
 
 const key = 'wrapped:pending-agent'
 const lifetime = 10 * 60 * 1000
 
 // Clerk normally uses a popup. Only remember the public selection across a full redirect.
 export function usePromptLogin(
-  agent: Ref<RainAgent>, owner: Ref<string | null | undefined>, login: Ref<boolean>,
+  agent: Ref<Product | undefined>, owner: Ref<string | null | undefined>, login: Ref<boolean>,
   openLogin: () => void, consent: () => void,
 ) {
-  let pending: { agent: RainAgent, until: number } | undefined
+  let pending: { agent: Product, until: number } | undefined
   function clear() {
     pending = undefined
     try { sessionStorage.removeItem(key) }
@@ -24,11 +24,14 @@ export function usePromptLogin(
   function restore() {
     try {
       const saved = JSON.parse(sessionStorage.getItem(key) ?? 'null')
-      if (rainAgents.includes(saved?.agent) && Number.isSafeInteger(saved.until) && saved.until > Date.now()) {
+      if (isProduct(saved?.agent) && Number.isSafeInteger(saved.until) && saved.until > Date.now()) {
         pending = saved
         agent.value = saved.agent
       }
-      else clear()
+      else {
+        if (saved) agent.value = undefined
+        clear()
+      }
     }
     catch { clear() }
     // Let the parent apply the restored v-model before opening consent.
@@ -40,6 +43,7 @@ export function usePromptLogin(
     else resume()
   }, { flush: 'post' })
   function begin() {
+    if (!isProduct(agent.value)) return
     if (owner.value) return consent()
     if (login.value) return
     pending = { agent: agent.value, until: Date.now() + lifetime }

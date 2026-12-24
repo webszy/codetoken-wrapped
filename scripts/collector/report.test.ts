@@ -20,9 +20,11 @@ test('the documented synthetic V1 example is reproducible from two isolated agen
     message: { id: 'r', model: 'claude-opus-4-6', stop_reason: 'end_turn',
       usage: { input_tokens: 30, output_tokens: 5, cache_read_input_tokens: 40, cache_creation_input_tokens: 20 } },
   }])
-  const report = await collectReport('all', { ...options, collectedAt: '2026-12-20T00:00:00.000Z' })
-  assert.ok(validator(report))
-  assert.deepEqual(report, JSON.parse(await readFile('scripts/fixtures/wrapped/synthetic-collector.valid.json', 'utf8')))
+  const codex = await collectReport('codex', options)
+  const claude = await collectReport('claude-code', options)
+  assert.ok(validator(codex) && validator(claude))
+  assert.equal(codex.summary.tokens.totalTokens, 120)
+  assert.equal(claude.summary.tokens.totalTokens, 95)
 })
 
 test('all choices produce closed V1 JSON with no local identifiers, path, raw model or network', async (t) => {
@@ -66,7 +68,7 @@ test('an unmeasured SQLite session never creates activity or complete model requ
   assert.equal(report.unattributed.date, null)
 })
 
-test('unsafe local sums cannot suppress the other agents in All', async (t) => {
+test('unsafe local sums cannot suppress the another product report', async (t) => {
   const { options, file, threads } = await fixture(t)
   await threads('.codex/state_1.sqlite', ['one', Number.MAX_SAFE_INTEGER], ['two', 1])
   await file('.claude/projects/fixture/test.jsonl', [{
@@ -74,9 +76,8 @@ test('unsafe local sums cannot suppress the other agents in All', async (t) => {
     message: { id: 'r', model: 'claude-sonnet-4-6', stop_reason: 'end_turn',
       usage: { input_tokens: 1, output_tokens: 2, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } },
   }])
-  const report = await collectReport('all', options)
-  assert.equal(report.coverage.status, 'partial')
-  assert.equal(report.coverage.agents[0]!.status, 'error')
+  const report = await collectReport('claude-code', options)
+  assert.equal((await collectReport('codex', options)).coverage.agents[0]!.status, 'error')
   assert.deepEqual(report.selection.includedAgentIds, ['claude-code'])
   assert.equal(report.summary.tokens.totalTokens, 3)
 })

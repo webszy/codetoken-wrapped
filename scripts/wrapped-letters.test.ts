@@ -5,13 +5,16 @@ import { issueLetter, products, type Product } from './home/letters/scope.ts'
 import { parseLetter } from './home/letters/content.ts'
 import { uploadLetter } from './home/letters/upload.ts'
 import { sample } from './home/synthetic-letters.ts'
-import { synthetic } from './home/synthetic.ts'
+import { drizzle } from 'drizzle-orm/d1'
+import { createTask } from './home/server/services/report-tasks.ts'
+import { upload } from './home/upload.ts'
+import { synthetic, syntheticSources } from './home/synthetic.ts'
 import { fixture } from './home/test-fixture.ts'
 
-async function ready(t: TestContext, count = 5) {
+async function ready(t: TestContext) {
   const f = await fixture(t)
-  const stats = count === 1 ? f : await f.task('all')
-  assert.equal((await stats.post(JSON.stringify(synthetic(count, 2, false, 30)))).status, 202)
+  const stats = f
+  assert.equal((await stats.post(JSON.stringify(synthetic(1, 2, false, 30)))).status, 202)
   assert.deepEqual(await f.deliver(), ['ack'])
   f.messages.length = 0
   const db = f.env.WRAPPED_DB
@@ -25,11 +28,24 @@ async function ready(t: TestContext, count = 5) {
       body: typeof input === 'string' ? input : JSON.stringify(input),
     }), f.env, id)
   }
-  return { ...f, db, stats, status, create, post }
+  async function addProduct(product: Product) {
+    const task = await createTask(drizzle(db), 'owner', product)
+    const reply = await upload(new Request('https://example.org', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + task.submissionToken, 'Content-Type': 'application/json' },
+      body: JSON.stringify(synthetic([...syntheticSources[product]], 2, false, 1)),
+    }), f.env, task.taskId)
+    assert.equal(reply.status, 202)
+    assert.deepEqual(await f.deliver([f.messages.pop()!]), ['ack'])
+    const report = () => collection(db, 'owner', task.reportId)
+    const current = await report()
+    assert.deepEqual(current?.slots.map(s => s.agent), [product])
+    return { status: report, create: () => createLetterTask(db, 'owner', task.reportId, current!.version, product) }
+  }
+  return { ...f, db, stats, status, create, post, addProduct }
 }
 
 test('single slot, private collection, token isolation, ownership and explicit confirmation', async (t) => {
-  const { db, create, status, post, stats, deliver, messages } = await ready(t, 1)
+  const { db, create, status, post, stats, deliver, messages } = await ready(t)
   assert.equal((await status())?.expected, 1)
   assert.equal((await create('grok')).error, 'AGENT_NOT_INCLUDED')
   assert.equal(await collection(db, 'another', 'annual'), null)
@@ -57,9 +73,10 @@ test('single slot, private collection, token isolation, ownership and explicit c
 })
 
 test('four products, merged CLI and IDE, partial collection, duplicates and no replacement', async (t) => {
-  const { create, post, status, messages, sql, deliver } = await ready(t)
-  const tasks = await Promise.all(products.map(create))
-  assert.equal((await status())?.expected, 4)
+  const { create, post, status, messages, sql, deliver, addProduct } = await ready(t)
+  const tasks = [await create('codex')]
+  for (const product of products.filter(p => p !== 'codex')) tasks.push(await (await addProduct(product)).create())
+  assert.equal((await status())?.expected, 1)
   assert.equal((await status())?.received, 0)
   const first = tasks[0]!
   const letter = sample('codex')
@@ -77,7 +94,7 @@ test('four products, merged CLI and IDE, partial collection, duplicates and no r
   assert.equal(messages.length, 4)
   await deliver()
   const result = await status()
-  assert.equal(result?.received, 4)
+  assert.equal(result?.received, 1)
   assert.ok(!/ctl1_|submissionToken|digest|tokenHash/.test(JSON.stringify(result)))
   for (const slot of result!.slots) assert.deepEqual({ agent: slot.agent, ...slot.letter }, sample(slot.agent))
   assert.equal(sql.prepare('SELECT count(*) n FROM report_letters').get()?.n, 4)
@@ -85,32 +102,33 @@ test('four products, merged CLI and IDE, partial collection, duplicates and no r
 
 test('expiry, concurrent reissue and version change fence stale tokens and messages', async (t) => {
   const { sql, db, create, post, status, deliver, task, messages } = await ready(t)
-  const old = await create('grok')
+  const old = await create('codex')
   const expired = await issueLetter({ id: old.taskId!, clerkUserId: 'owner', year: 2026,
-    reportId: 'annual', version: 1, agent: 'grok', tokenVersion: 1 }, Date.now() - 3600000)
+    reportId: 'annual', version: 1, agent: 'codex', tokenVersion: 1 }, Date.now() - 3600000)
   sql.prepare('UPDATE letter_tasks SET token_hash=?,created_at=1,expires_at=?').run(expired.hash, expired.expiresAt)
-  const denied = await post({ ...old, submissionToken: expired.token }, sample('grok'))
+  const denied = await post({ ...old, submissionToken: expired.token }, sample('codex'))
   assert.equal(denied.status, 401)
   assert.equal((await denied.json()).code, 'TOKEN_EXPIRED')
   const results = await Promise.all([1, 1].map(v => renewLetterTask(db, 'owner', old.taskId!, v)))
   const renewed = results.find(x => x.submissionToken)!
   assert.equal(results.filter(x => x.submissionToken).length, 1)
-  assert.equal((await post(old, sample('grok'))).status, 401)
-  assert.equal((await post(renewed, sample('grok'))).status, 202)
-  const next = await task('all')
-  await next.post(JSON.stringify(synthetic(5, 3, false, 30)))
+  assert.equal((await post(old, sample('codex'))).status, 401)
+  assert.equal((await post(renewed, sample('codex'))).status, 202)
+  const next = await task('codex')
+  await next.post(JSON.stringify(synthetic(1, 3, false, 30)))
   assert.deepEqual(await deliver([messages[1]!]), ['ack'])
   assert.equal((await status())?.version, 2)
   assert.deepEqual(await deliver([messages[0]!], 4), ['retry30'])
-  assert.equal((await post(renewed, sample('grok'))).status, 401)
+  assert.equal((await post(renewed, sample('codex'))).status, 401)
   assert.equal((await status())?.received, 0)
   assert.equal(sql.prepare('SELECT status FROM reports').get()?.status, 'ready')
 })
 
 test('send loss, D1 rollback, independent batch retries and failed letter recovery leave the report intact', async (t) => {
-  const { sql, db, create, post, status, queue, messages, deliver } = await ready(t)
+  const { sql, db, create, post, status, queue, messages, deliver, addProduct } = await ready(t)
   const before = sql.prepare('SELECT * FROM reports').get()
-  const first = await create('claude')
+  const claude = await addProduct('claude')
+  const first = await claude.create()
   const send = queue.send
   queue.send = async () => { throw new Error() }
   assert.equal((await post(first, sample('claude'))).status, 503)
@@ -120,16 +138,17 @@ test('send loss, D1 rollback, independent batch retries and failed letter recove
   await post(await create('codex'), sample('codex'))
   sql.exec("CREATE TRIGGER fault BEFORE UPDATE ON letter_tasks WHEN NEW.agent='claude' AND NEW.status='received' BEGIN SELECT RAISE(ABORT,'temporary'); END")
   assert.deepEqual(await deliver(), ['retry30', 'ack'])
-  assert.equal((await status())?.slots[1]?.status, 'processing')
+  assert.equal((await claude.status())?.slots[0]?.status, 'processing')
   assert.equal(sql.prepare('SELECT count(*) n FROM report_letters').get()?.n, 1)
   assert.deepEqual(await deliver([messages[0]!], 4), ['retry30'])
-  assert.equal((await status())?.slots[1]?.status, 'failed')
+  assert.equal((await claude.status())?.slots[0]?.status, 'failed')
   assert.deepEqual(sql.prepare('SELECT * FROM reports').get(), before)
   sql.exec('DROP TRIGGER fault')
   const renewed = await renewLetterTask(db, 'owner', first.taskId!, 1)
   await post(renewed, sample('claude'))
   assert.deepEqual(await deliver([messages[0]!, messages[2]!], 4), ['ack', 'ack'])
-  assert.equal((await status())?.received, 2)
+  assert.equal((await status())?.received, 1)
+  assert.equal((await claude.status())?.received, 1)
 })
 
 test('closed final prose, Unicode code points and one sentence per field', () => {

@@ -23,7 +23,7 @@ test('standalone collector runs in isolation without dependencies, rejects unsaf
   const report = JSON.parse(p.stdout)
   assert.ok(validateReport(report).ok)
   assert.equal(report.summary.tokens.totalTokens, 120)
-  for (const args of [[], ['--agent', 'invalid'], ['--agent', 'all', '--timezone', 'Private/Invalid'],
+  for (const args of [[], ['--agent', 'invalid'], ['--agent', 'all'], ['--agent', 'antigravity-ide'], ['--agent', 'codex', '--timezone', 'Private/Invalid'],
     ['--agent', 'codex', '--upload'], ['--agent', 'codex', '--agent=all']]) {
     const failure = invoke(...args)
     assert.equal(failure.status, 1)

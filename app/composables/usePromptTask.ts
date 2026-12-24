@@ -1,6 +1,6 @@
 import { onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
 import { createTaskPrompt, reportYear, type PromptTicket } from '../constants/prompt.ts'
-import type { RainAgent } from '../constants/rain-content.ts'
+import { isProduct, type Product } from '../../shared/wrapped/products.ts'
 
 type Task = Omit<PromptTicket, 'submissionToken'> & {
   status: 'awaiting_upload' | 'queued' | 'processing' | 'ready' | 'failed' | 'expired'
@@ -19,7 +19,7 @@ const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{1
 class TaskError extends Error {}
 class TemporaryError extends TaskError {}
 
-async function request(agent: RainAgent, signal: AbortSignal, id?: string, change?: 'cancel' | 'reissue', version?: number) {
+async function request(agent: Product, signal: AbortSignal, id?: string, change?: 'cancel' | 'reissue', version?: number) {
   const body = change ? { tokenVersion: version } : id ? undefined : { agent }
   const path = id ? base + '/' + id + (change ? '/' + change : '') : base
   const response = await fetch(path, {
@@ -51,7 +51,7 @@ async function request(agent: RainAgent, signal: AbortSignal, id?: string, chang
 }
 
 // Private tickets live only in this component's scope. Never put them in the Nuxt payload.
-export function usePromptTask(agent: Ref<RainAgent>, owner: Ref<string | null | undefined>) {
+export function usePromptTask(agent: Ref<Product | undefined>, owner: Ref<string | null | undefined>) {
   const text = shallowRef('')
   const busy = ref(false)
   const notice = ref('')
@@ -114,6 +114,7 @@ export function usePromptTask(agent: Ref<RainAgent>, owner: Ref<string | null | 
     if (!owner.value || busy.value) return
     if (action === 'cancel' ? !decision.value?.canCancel : action !== 'check' && action !== decision.value?.action) return
     const source = agent.value
+    if (!isProduct(source)) return
     const controller = new AbortController()
     operation = controller
     const { signal } = controller

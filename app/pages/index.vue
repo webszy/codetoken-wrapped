@@ -2,7 +2,7 @@
 import CreatorProjectDock from '~/components/CreatorProjectDock.vue'
 import { featuredReportUrl } from '~/constants/featured-report'
 import { createWrappedPrompt, reportYear } from '~/constants/prompt'
-import { rainAgents, type RainAgent } from '~/constants/rain-content'
+import { products, type Product } from '../../shared/wrapped/products.ts'
 
 definePageMeta({
   layout: 'wrapped',
@@ -19,9 +19,9 @@ const words = headline.split(' ')
 const description = `Turn your AI coding journey into a personal ${reportYear} Wrapped worth sharing.`
 // Nuxt prerenders on localhost. Keep the public Skill URL in the static HTML.
 const origin = import.meta.prerender ? config.public.siteUrl : useRequestURL().origin
-const selectedAgent = ref<RainAgent>('all')
-const wrappedPrompt = computed(() => createWrappedPrompt(origin, selectedAgent.value))
-const agentOptions = rainAgents.map(value => ({ value, label: value.charAt(0).toUpperCase() + value.slice(1) }))
+const selectedAgent = ref<Product>()
+const wrappedPrompt = computed(() => selectedAgent.value ? createWrappedPrompt(origin, selectedAgent.value) : 'Choose an agent to generate your 2026 Wrapped.')
+const agentOptions = products.map(value => ({ value, label: value.charAt(0).toUpperCase() + value.slice(1) }))
 
 useSeoMeta({ description, ogDescription: description, twitterDescription: description })
 
@@ -163,10 +163,31 @@ onBeforeUnmount(() => {
       </MarketingHero>
       <CreatorProjectDock />
     </section>
+    <footer class="home-legal">
+      <nav aria-label="Legal" class="flex flex-wrap justify-center gap-x-6">
+        <NuxtLink to="/privacy" no-prefetch>Privacy Policy</NuxtLink>
+        <NuxtLink to="/terms" no-prefetch>Terms of Service</NuxtLink>
+      </nav>
+    </footer>
   </main>
 </template>
 
 <style scoped>
+.home-legal {
+  background: var(--ui-midnight);
+  color: var(--ui-color-neutral-400);
+  font-size: .8125rem;
+}
+
+.home-legal a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.home-legal a:hover { color: var(--ui-color-neutral-100); }
+.home-legal a:focus-visible { outline-color: var(--ui-color-secondary-300); }
+
 .aster-section {
   color: #fff;
   perspective: 1400px;

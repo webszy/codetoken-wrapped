@@ -113,21 +113,21 @@ test('P6: unknown parent and partial counts stay unknown, even for one missing p
   assert.equal(single.models[0]!.modelRequests, null)
 })
 
-test('P6: All retains Codex and the verified Grok turn when its known model calls exceed the parent', async (t) => {
+test('P6: selected Grok retains the verified Grok turn when its known model calls exceed the parent', async (t) => {
   const { file, options } = await fixture(t)
   await file('.codex/sessions/rollout-test.jsonl', [meta('codex'), detail('c', { model: 'gpt-5' })])
   await file(root + 'a/updates.jsonl', [acp('turn', {
     model: 'grok-4', usage: { totalTokens: 20, modelCalls: 1, modelUsage: split({ modelCalls: 2 }, { modelCalls: null }) },
   })])
-  const report = await collectReport('all', options)
+  const report = await collectReport('grok-cli', options)
   assert.deepEqual(report.agents.map(a => [a.agentId, a.tokens.totalTokens, a.modelRequests, a.status]),
-    [['codex', 120, 1, 'success'], ['grok-cli', 20, 1, 'success']])
-  assert.equal(report.summary.tokens.totalTokens, 140)
-  assert.equal(report.summary.modelRequests, 2)
-  assert.equal(report.summary.activityEvents, 2)
+    [['grok-cli', 20, 1, 'success']])
+  assert.equal(report.summary.tokens.totalTokens, 20)
+  assert.equal(report.summary.modelRequests, 1)
+  assert.equal(report.summary.activityEvents, 1)
   assert.equal(report.coverage.status, 'success')
   assert.equal(report.coverage.tokenCoverage.totalTokens, 'complete')
-  assert.deepEqual(report.models.map(m => m.modelId), ['gpt-5'])
+  assert.deepEqual(report.models.map(m => m.modelId), [])
   assert.equal(report.unattributed.models[0]!.tokens.totalTokens, 20)
   assert.equal(report.unattributed.models[0]!.modelRequests, 1)
   assert.ok(report.warnings.some(w => w.code === 'UNKNOWN_MODEL'))
@@ -145,7 +145,7 @@ test('P6: headless snake case split supplies exact calls only when complete', as
   assert.equal(report.summary.activityEvents, 1)
 })
 
-test('P6: unsafe partial model counts across turns cannot block All or erase parent usage', async (t) => {
+test('P6: unsafe partial model counts across turns cannot block Grok or erase parent usage', async (t) => {
   const { file, options } = await fixture(t)
   await file('.codex/sessions/rollout-test.jsonl', [meta('codex'), detail('c', { model: 'gpt-5' })])
   const path = root + 'a/updates.jsonl'
@@ -153,13 +153,13 @@ test('P6: unsafe partial model counts across turns cannot block All or erase par
     usage: { totalTokens: 20, modelUsage: split({ modelCalls }, {}) },
   }))
   await file(path, rows)
-  const report = await collectReport('all', options)
-  assert.equal(report.summary.tokens.totalTokens, 160)
+  const report = await collectReport('grok-cli', options)
+  assert.equal(report.summary.tokens.totalTokens, 40)
   assert.equal(report.summary.modelRequests, null)
-  assert.equal(report.summary.activityEvents, 3)
+  assert.equal(report.summary.activityEvents, 2)
   assert.equal(report.unattributed.models[0]!.tokens.totalTokens, 40)
   assert.equal(report.unattributed.models[0]!.modelRequests, null)
-  assert.equal(report.models[0]!.modelRequests, 1)
+  assert.equal(report.models.length, 0)
   await file(path, rows.reverse())
-  assert.deepEqual(await collectReport('all', options), report)
+  assert.deepEqual(await collectReport('grok-cli', options), report)
 })

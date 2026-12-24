@@ -1,6 +1,6 @@
 import { reportByteLimit, utf8Bytes } from '../../shared/wrapped/size.ts'
 import { digest } from './credential.ts'
-import { markQueued, messageByteLimit, normalize, uuid } from './submission.ts'
+import { matchesReceipt, markQueued, messageByteLimit, normalize, uuid } from './submission.ts'
 import type { Receipt, Task } from './submission.ts'
 
 import { failure, headers, readJson } from './request.ts'
@@ -29,13 +29,18 @@ async function submit(request: Request, env: UploadEnv, taskId: string) {
   const task = await db.prepare(`SELECT t.id, t.year, t.agent, t.clerk_user_id AS clerkUserId, t.status,
       CASE WHEN t.status='awaiting_upload' THEN t.token_hash
         WHEN t.status<>'expired' AND s.receipt_version=t.token_version THEN s.receipt_hash END AS hash, t.expires_at AS expires, s.digest, s.dispatch_until AS dispatchUntil
-    FROM report_tasks t LEFT JOIN report_submissions s ON s.task_id=t.id WHERE t.id=?`).bind(taskId).first<Row>()
+    FROM report_tasks t JOIN reports r ON r.id=t.report_id AND r.deleting=0
+      AND (r.agent=t.agent OR r.agent='legacy' AND (r.legacy_archived=1 OR t.agent='all'))
+      LEFT JOIN report_submissions s ON s.task_id=t.id WHERE t.id=?`).bind(taskId).first<Row>()
   if (!task || !task.hash || await digest(task, token) !== task.hash) return failure(401, 'INVALID_TOKEN')
   if (task.expires <= Date.now() / 1000) return failure(401, 'TOKEN_EXPIRED')
   if (!(await env.UPLOAD_TASK.limit({ key: taskId })).success) return failure(429, 'RATE_LIMITED', 60)
   const body = await readJson(request, reportByteLimit, 'REPORT_TOO_LARGE')
   if (body instanceof Response) return body
   const result = await normalize(body.input, task)
+  if (result.error === 'SCOPE_MISMATCH' && task.status === 'ready' && task.digest && await matchesReceipt(body.input, task.digest)) {
+    return accepted(taskId, task.status)
+  }
   if (result.error) return failure(result.error === 'REPORT_TOO_LARGE' ? 413 : 422, result.error)
   if (task.digest && task.digest !== result.digest) return failure(409, 'CONTENT_CONFLICT')
   if (task.status !== 'awaiting_upload') return accepted(taskId, task.status)
@@ -47,8 +52,8 @@ async function submit(request: Request, env: UploadEnv, taskId: string) {
   // Conditional insertion is the admission point. Only the lease winner sends.
   // After an uncertain send the identical payload can reclaim the same message ID.
   const receipt = await db.prepare(`INSERT INTO report_submissions
-      (task_id, message_id, digest, receipt_hash, receipt_version, submitted_at, dispatch_until)
-    SELECT id, ?, ?, token_hash, token_version, unixepoch(), unixepoch()+30 FROM report_tasks
+      (report_id, task_id, message_id, digest, receipt_hash, receipt_version, submitted_at, dispatch_until)
+    SELECT report_id, id, ?, ?, token_hash, token_version, unixepoch(), unixepoch()+30 FROM report_tasks
     WHERE id=? AND token_hash=? AND status='awaiting_upload' AND expires_at>unixepoch()
     ON CONFLICT(task_id) DO UPDATE SET dispatch_until=excluded.dispatch_until, receipt_hash=excluded.receipt_hash,
       receipt_version=excluded.receipt_version

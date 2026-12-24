@@ -183,11 +183,11 @@ test('owner GET tracks real submission, recovery, consumer, absent letters and v
   const f = await fixture(t)
   const db = drizzle(f.env.WRAPPED_DB)
   const owner = 'envelope-test'
-  const create = () => createTask(db, owner, 'all')
+  const create = () => createTask(db, owner, 'codex')
   async function enqueue(task: Awaited<ReturnType<typeof create>>) {
     const response = await upload(new Request('https://example.org/api/report-tasks/' + task.taskId + '/submit', {
       method: 'POST', headers: { Authorization: 'Bearer ' + task.submissionToken, 'Content-Type': 'application/json' },
-      body: JSON.stringify(synthetic(5, 2, false, 4)),
+      body: JSON.stringify(synthetic(1, 2, false, 4)),
     }), f.env, task.taskId)
     assert.equal(response.status, 202)
     return f.messages.pop()!
@@ -221,7 +221,7 @@ test('owner GET tracks real submission, recovery, consumer, absent letters and v
   ui.task.value = first.taskId
   await flush()
   assert.equal(ui.gate.state.value, 'superseded')
-  const third = await createTask(db, owner, 'all', new Date(Date.now() - 31 * 60000))
+  const third = await createTask(db, owner, 'codex', new Date(Date.now() - 31 * 60000))
   ui.task.value = third.taskId
   await flush()
   await ui.resume()

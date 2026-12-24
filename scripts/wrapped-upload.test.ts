@@ -1,3 +1,7 @@
+import { readFileSync } from 'node:fs'
+import { drizzle } from 'drizzle-orm/d1'
+import { createTask, getTask } from './home/server/services/report-tasks.ts'
+import { upload } from './home/upload.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { utf8Bytes } from '../shared/wrapped/size.ts'
@@ -66,7 +70,7 @@ test('concurrent submission, duplicate delivery and receipt replay store one rep
   assert.equal((await post(json)).status, 202)
   assert.equal(messages.length, 1)
   assert.deepEqual(sql.prepare('SELECT report_json FROM report_submissions').all().map(r => r.report_json), [json])
-  assert.deepEqual(await deliver([messages[0]!.replace('1.1.0', '1.1.1')], 4), ['retry30'])
+  assert.deepEqual(await deliver([messages[0]!.replace('1.2.0', '1.2.1')], 4), ['retry30'])
   assert.equal(status(), 'ready')
 })
 
@@ -91,26 +95,29 @@ test('send errors and lost confirmations recover with one pinned message and no 
 })
 
 test('atomic rollback, delayed retry, final failure and late version protection', async (t) => {
-  const { sql, task, post, messages, status, deliver } = await fixture(t)
+  const { sql, task, post, messages, status, deliver, env } = await fixture(t, 3)
+  const newer = await task('all')
+  sql.exec(readFileSync('scripts/home/drizzle/0004_single_agent_reports.sql', 'utf8'))
+  sql.exec(readFileSync('scripts/home/drizzle/0005_report_deletion.sql', 'utf8'))
   await post(json)
   sql.exec("CREATE TRIGGER fault BEFORE UPDATE OF current_version ON reports BEGIN SELECT RAISE(ABORT, 'temporary'); END")
   assert.deepEqual(await deliver(), ['retry30'])
   assert.equal(status(), 'processing')
   assert.equal(sql.prepare('SELECT report_json FROM report_submissions').get()?.report_json, null)
   sql.exec('DROP TRIGGER fault')
-  const newer = await task('all')
   await newer.post(JSON.stringify(synthetic(5, 5)))
   assert.deepEqual(await deliver([messages[1]!, messages[0]!], 2), ['ack', 'ack'])
-  assert.equal(sql.prepare('SELECT current_version FROM reports').get()?.current_version, 2)
+  assert.equal(sql.prepare("SELECT current_version FROM reports WHERE id='annual'").get()?.current_version, 2)
   assert.equal(status(), 'ready')
-  const failed = await task('codex')
-  await failed.post(json)
-  const bad = messages[2]!.replace('1.1.0', '1.1.1')
+  const failed = await createTask(drizzle(env.WRAPPED_DB), 'owner', 'codex')
+  await upload(new Request('https://example.org', { method: 'POST', body: json,
+    headers: { Authorization: 'Bearer ' + failed.submissionToken, 'Content-Type': 'application/json' } }), env, failed.taskId)
+  const bad = messages[2]!.replace('1.2.0', '1.2.1')
   assert.deepEqual(await deliver([bad], 3), ['retry30'])
-  assert.equal(failed.status(), 'queued')
+  assert.equal((await getTask(drizzle(env.WRAPPED_DB), 'owner', failed.taskId))?.status, 'queued')
   assert.deepEqual(await deliver([bad], 4), ['retry30'])
-  assert.equal(failed.status(), 'failed')
-  assert.equal(sql.prepare('SELECT current_version FROM reports').get()?.current_version, 2)
+  assert.equal((await getTask(drizzle(env.WRAPPED_DB), 'owner', failed.taskId))?.status, 'failed')
+  assert.equal(sql.prepare("SELECT current_version FROM reports WHERE id='annual'").get()?.current_version, 2)
 })
 
 test('exact boundary, full message cap, rate limiting and independent acknowledgements', async (t) => {

@@ -121,10 +121,11 @@ test('empty CLI returns one JSON object and ignores unrelated files and symlinks
 
 test('the homepage prompt uses the selected agent and current origin, separate from its label', () => {
   assert.equal(reportYear, schema.properties.year.const)
-  assert.equal(promptLabel('all'), 'Generate my 2026 AI Coding Wrapped.')
+  assert.throws(() => createWrappedPrompt('https://wrapped.codetoken.cloud', 'all'), /INVALID_AGENT/)
+  assert.equal(promptLabel('codex'), 'Generate my 2026 Codex Wrapped.')
   for (const origin of ['http://localhost:3000', 'https://preview.example', 'https://wrapped.codetoken.cloud']) {
     for (const [agent, name] of Object.entries({
-      codex: 'codex', claude: 'claude-code', antigravity: 'antigravity', grok: 'grok-cli', all: 'all',
+      codex: 'codex', claude: 'claude-code', antigravity: 'antigravity', grok: 'grok-cli',
     })) {
       const prompt = createWrappedPrompt(origin, agent)
       assert.ok(prompt.includes(origin + '/skill.md'))

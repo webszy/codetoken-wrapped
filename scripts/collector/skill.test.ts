@@ -24,7 +24,7 @@ function invoke(home: string, code: string) {
 test('the copied downloader verifies the full Skill before revealing the guide or creating a file', async (t) => {
   const { home, file } = await fixture(t)
   const skill = await readFile('public/skill.md', 'utf8')
-  const prompt = createWrappedPrompt(origin, 'all')
+  const prompt = createWrappedPrompt(origin, 'codex')
   assert.equal(createHash('sha256').update(skill).digest('hex'), skillDigest)
   for (const value of [skillDigest, collectorDigest, 'Skill v' + skillVersion, 'Collector v' + collectorVersion]) {
     assert.ok(prompt.includes(value))
@@ -72,7 +72,7 @@ test('unsupported Node, ambiguous payloads and malformed origins cannot lead to 
   assert.equal(duplicate.status, 1)
   assert.match(duplicate.stderr, /COLLECTOR_INTEGRITY_FAILED/)
   await assert.rejects(readFile(join(home, 'wrapped.mjs')), { code: 'ENOENT' })
-  assert.throws(() => createWrappedPrompt('file:///tmp', 'all'))
+  assert.throws(() => createWrappedPrompt('file:///tmp', 'codex'))
   assert.throws(() => createWrappedPrompt("https://injected'host.invalid", 'codex'))
 })
 

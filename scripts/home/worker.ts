@@ -1,6 +1,7 @@
 import nitro from './.output/server/index.mjs'
 import { uploadLetter } from './letters/upload.ts'
 import { upload } from './upload.ts'
+import { resumeDeletions } from './report-deletion.ts'
 import { reconcile } from './reconcile.ts'
 import { consume } from './consumer.ts'
 
@@ -16,6 +17,7 @@ export default {
   },
   queue: consume,
   async scheduled(_event, env) {
-    console.info('task_reconciliation', await reconcile(env.WRAPPED_DB))
+    const [recovery] = await Promise.all([reconcile(env.WRAPPED_DB), resumeDeletions(env.WRAPPED_DB)])
+    console.info('task_reconciliation', recovery)
   },
 } satisfies ExportedHandler<WrappedEnv, string>

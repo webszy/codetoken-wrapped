@@ -3,7 +3,7 @@ import { check, foreignKey, index, integer, sqliteTable, text, uniqueIndex } fro
 import { products } from '../../letters/scope.ts'
 import type { RainAgent } from '../../../../app/constants/rain-content'
 
-export const agents = ['all', 'codex', 'claude', 'antigravity', 'grok'] as const satisfies readonly RainAgent[]
+export const agents = ['all', ...products] as const satisfies readonly RainAgent[]
 export const taskStates = ['awaiting_upload', 'queued', 'processing', 'ready', 'failed', 'expired'] as const
 
 const timestamps = () => ({
@@ -16,13 +16,20 @@ export const reports = sqliteTable('reports', {
   id: text('id').primaryKey(),
   clerkUserId: text('clerk_user_id').notNull(),
   year: integer('year').notNull(),
+  agent: text('agent', { enum: [...products, 'legacy'] }).notNull().default('legacy'),
+  latestTaskId: text('latest_task_id'),
+  deleting: integer('deleting', { mode: 'boolean' }).notNull().default(false),
+  legacyArchived: integer('legacy_archived', { mode: 'boolean' }).notNull().default(false),
   status: text('status', { enum: ['draft', 'ready'] }).notNull().default('draft'),
   isPublic: integer('is_public', { mode: 'boolean' }).notNull().default(false),
   currentVersion: integer('current_version'),
   shareId: text('share_id').notNull(),
   ...timestamps(),
 }, t => [
-  uniqueIndex('reports_owner_year').on(t.clerkUserId, t.year),
+  index('reports_deleting').on(t.id).where(sql`${t.deleting}=1`),
+  uniqueIndex('reports_owner_year_agent').on(t.clerkUserId, t.year, t.agent),
+  check('reports_agent', sql`${t.agent} in ('codex','claude','antigravity','grok','legacy')`),
+  check('reports_archive', sql`${t.legacyArchived}=0 or (${t.legacyArchived}=1 and ${t.agent}='legacy')`),
   uniqueIndex('reports_share').on(t.shareId),
   uniqueIndex('reports_task_parent').on(t.id, t.clerkUserId, t.year),
   check('reports_year', sql`${t.year} between 2000 and 2099`),
@@ -47,7 +54,7 @@ export const tasks = sqliteTable('report_tasks', {
     columns: [t.reportId, t.clerkUserId, t.year],
     foreignColumns: [reports.id, reports.clerkUserId, reports.year],
   }),
-  uniqueIndex('tasks_active_source').on(t.clerkUserId, t.year, t.agent)
+  uniqueIndex('tasks_active_report_agent').on(t.reportId, t.agent)
     .where(sql`${t.status} in ('awaiting_upload', 'queued', 'processing')`),
   index('tasks_report_created').on(t.reportId, t.createdAt),
   index('tasks_reconcile').on(t.updatedAt)
@@ -71,6 +78,8 @@ export const intents = sqliteTable('report_intents', {
 export const submissions = sqliteTable('report_submissions', {
   version: integer('version').primaryKey({ autoIncrement: true }),
   taskId: text('task_id').notNull().unique().references(() => tasks.id),
+  reportId: text('report_id').references(() => reports.id),
+  reportVersion: integer('report_version'),
   messageId: text('message_id').notNull().unique(),
   digest: text('digest').notNull(),
   receiptVersion: integer('receipt_version').notNull().default(1),
@@ -79,6 +88,9 @@ export const submissions = sqliteTable('report_submissions', {
   dispatchUntil: integer('dispatch_until').notNull(),
   reportJson: text('report_json'),
 }, t => [
+  uniqueIndex('submissions_local_version').on(t.reportId, t.reportVersion),
+  check('submission_report_version', sql`${t.reportVersion}>0`),
+  index('submissions_report_version').on(t.reportId, t.version).where(sql`${t.reportJson} is not null`),
   check('submission_hashes', sql`length(${t.digest}) = 64 and length(${t.receiptHash}) = 64`),
   check('submission_bytes', sql`${t.reportJson} is null or length(cast(${t.reportJson} as blob)) <= 110000`),
 ])
@@ -110,6 +122,7 @@ export const letterTasks = sqliteTable('letter_tasks', {
   foreignKey({ columns: [t.reportId, t.clerkUserId, t.year], foreignColumns: [reports.id, reports.clerkUserId, reports.year] }),
   index('letters_reconcile').on(t.updatedAt)
     .where(sql`${t.status} in ('queued','processing') and ${t.recoveryMessageId} is null`),
+  index('letter_tasks_version').on(t.version),
   uniqueIndex('letter_task_slot').on(t.reportId, t.version, t.agent),
   uniqueIndex('letter_task_parent').on(t.id, t.reportId, t.year, t.version, t.agent),
   check('letter_product', sql`${t.agent} in ('codex','claude','antigravity','grok')`),
@@ -135,8 +148,15 @@ export const letters = sqliteTable('report_letters', {
     columns: [t.taskId, t.reportId, t.year, t.version, t.agent],
     foreignColumns: [letterTasks.id, letterTasks.reportId, letterTasks.year, letterTasks.version, letterTasks.agent],
   }),
+  index('report_letters_version').on(t.version),
   uniqueIndex('letter_slot').on(t.reportId, t.version, t.agent),
   check('letter_received', sql`${t.status}='received'`),
   check('letter_size', sql`length(${t.retrospective}) between 1 and 200 and length(${t.outlook}) between 1 and 200
     and length(${t.language}) between 2 and 35`),
 ])
+
+// Only the invalidated public identifiers survive a completed deletion.
+export const retiredReports = sqliteTable('retired_report_ids', {
+  reportId: text('report_id').primaryKey(),
+  shareId: text('share_id').notNull().unique(),
+})

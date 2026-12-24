@@ -76,7 +76,7 @@ export default defineNuxtConfig({
       app.layouts = { wrapped: app.layouts.wrapped }
     },
     'pages:extend'(pages) {
-      const included = pages.filter(page => page.path === '/' || page.name === 'report-year')
+      const included = pages.filter(page => ['/', '/privacy', '/terms'].includes(page.path) || page.name === 'report-year')
       // SSR must not expose additional years beyond the published demo.
       const report = included.find(page => page.name === 'report-year')
       if (!report) throw new Error('Missing Wrapped report page')
@@ -88,6 +88,6 @@ export default defineNuxtConfig({
     preset: 'cloudflare-module',
     // Keep wrangler.home.jsonc authoritative, separate from the SaaS Worker.
     cloudflare: { nodeCompat: true, deployConfig: false },
-    // Both HTML routes need per-request Clerk state. Only assets are static.
+    // Serve HTML through SSR. Only public assets are static.
   },
 })

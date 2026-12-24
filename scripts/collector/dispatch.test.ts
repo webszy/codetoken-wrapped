@@ -18,14 +18,14 @@ test('select before discovery, including the two distinct Antigravity targets', 
   await assert.rejects(dispatch('cursor' as 'codex', options))
 })
 
-test('all isolates a failed source and continues scanning other registered adapters', async (t) => {
+test('each selection isolates adapter failure and rejects mixed collection', async (t) => {
   const { options, home, file } = await fixture(t)
   await symlink(home, join(home, '.claude'))
   await file('.codex/sessions/rollout-x.jsonl', [meta('one'), detail('x')])
-  const run = await dispatch('all', options)
-  assert.deepEqual(run.selectedAgentIds, [])
-  assert.equal(run.batches.length, 5)
-  assert.equal(run.batches.find(b => b.agentId === 'claude-code')!.coverage().status, 'error')
-  assert.equal(run.batches.find(b => b.agentId === 'codex')!.records.length, 1)
-  assert.equal(run.batches.find(b => b.agentId === 'grok-cli')!.coverage().status, 'not_detected')
+  await assert.rejects(dispatch('all' as 'codex', options), /INVALID_AGENT/)
+  const claude = await dispatch('claude-code', options)
+  assert.equal(claude.batches[0]!.coverage().status, 'error')
+  const codex = await dispatch('codex', options)
+  assert.equal(codex.batches.length, 1)
+  assert.equal(codex.batches[0]!.records.length, 1)
 })

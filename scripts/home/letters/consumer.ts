@@ -19,10 +19,12 @@ export async function processLetter(db: D1Database, msg: Receipt & { letter: unk
   if (!started) {
     const current = await status.first<{ status: Status }>()
     if (current?.status === 'received') return
+    if (current && await db.prepare(`SELECT 1 FROM letter_tasks t JOIN reports r ON r.id=t.report_id
+      WHERE t.id=? AND r.deleting=1`).bind(msg.taskId).first()) return
     if (!current) {
-      const retired = await db.prepare(`SELECT id FROM letter_tasks WHERE id=? AND message_id IS NOT ?`)
-        .bind(msg.taskId, msg.messageId).first()
-      if (retired) return
+      const live = await db.prepare(`SELECT t.message_id AS messageId FROM letter_tasks t JOIN reports r
+        ON r.id=t.report_id AND r.deleting=0 WHERE t.id=?`).bind(msg.taskId).first<{ messageId: string | null }>()
+      if (!live || live.messageId !== msg.messageId) return
     }
     if (current?.status !== 'processing') throw new Error('INACTIVE_LETTER_TASK')
   }
@@ -45,7 +47,8 @@ export async function processLetter(db: D1Database, msg: Receipt & { letter: unk
 
 export async function failLetter(db: D1Database, msg: Receipt) {
   await db.prepare(`UPDATE letter_tasks SET status='failed', recovery_message_id=NULL, updated_at=unixepoch()
-    WHERE ${matches} AND status IN ('awaiting_letter','queued','processing')
+    WHERE ${matches} AND EXISTS (SELECT 1 FROM reports WHERE id=letter_tasks.report_id AND deleting=0)
+    AND status IN ('awaiting_letter','queued','processing')
     AND NOT EXISTS (SELECT 1 FROM report_letters l WHERE l.report_id=letter_tasks.report_id
       AND l.version=letter_tasks.version AND l.agent=letter_tasks.agent)`).bind(...identity(msg)).run()
 }

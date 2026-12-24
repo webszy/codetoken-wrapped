@@ -10,13 +10,20 @@ const sources: SourceType[] = ['codex_token_count', 'claude_messages', 'grok_acp
   'antigravity_ide_local', 'cursor_local', 'gemini_cli_local', 'opencode_local']
 const models = JSON.parse(readFileSync('shared/wrapped/report-v1.schema.json', 'utf8')).properties.models.items.properties.modelId.enum
 
+export const syntheticSources = {
+  codex: ['codex_token_count'], claude: ['claude_messages'], grok: ['grok_acp'],
+  antigravity: ['antigravity_cli_sqlite', 'antigravity_ide_local'],
+} as const
+
 // Synthetic aggregate inputs only. No local history or account information.
-export function synthetic(count = 1, modelCount = 5, gaps = false, days = 365) {
+export function synthetic(count: number | SourceType[] = 1, modelCount = 5, gaps = false, days = 365) {
   const collectedAt = '2027-01-01T00:00:00.000Z'
   const window = windowFor({ year: 2026, timeZone: 'UTC', collectedAt })
   const tokens = { totalTokens: 234567, inputTokens: 200000, outputTokens: 34567,
     cachedReadTokens: 100000, cacheCreationTokens: 23456, reasoningTokens: 12345 }
-  const batches = sources.slice(0, count).map((source) => {
+  const inputs = Array.isArray(count) ? count : sources.slice(0, count)
+  const selectedAgentIds = Array.isArray(count) || count === 1 ? inputs.map(source => sourceAgents[source]) : []
+  const batches = inputs.map((source) => {
     const agentId = sourceAgents[source]
     const batch: Collection = new Collection({ agentId, version: '1.0.0' }, window)
     batch.detected = true
@@ -34,7 +41,7 @@ export function synthetic(count = 1, modelCount = 5, gaps = false, days = 365) {
   const checked = validateReport({
     schemaVersion: '1.0.0',
     metadata: { ...window, collectedAt, generatedAt: collectedAt, scope: 'current_device_available_history', collectorVersion },
-    ...aggregate({ window, collectedAt, batches, selectedAgentIds: count === 1 ? ['codex'] : [] }),
+    ...aggregate({ window, collectedAt, batches, selectedAgentIds }),
   })
   if (!checked.ok) throw new Error(JSON.stringify(checked.issues.slice(0, 3)))
   return checked.report

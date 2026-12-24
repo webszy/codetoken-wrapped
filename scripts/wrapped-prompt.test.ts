@@ -11,7 +11,7 @@ import { writePrompt } from '../app/utils/prompt-clipboard.ts'
 import { createTaskPrompt, wrappedOrigin } from '../app/constants/prompt.ts'
 import { collectorDigest, skillDigest } from '../app/constants/collector-integrity.ts'
 import { schemaDigest, specDigest } from '../app/constants/collection-integrity.ts'
-import { rainAgents, type RainAgent } from '../app/constants/rain-content.ts'
+import { products, type Product } from '../shared/wrapped/products.ts'
 
 function replace(t: TestContext, target: object, key: string, value: unknown) {
   const previous = Object.getOwnPropertyDescriptor(target, key)
@@ -27,7 +27,7 @@ function replace(t: TestContext, target: object, key: string, value: unknown) {
 async function setup(t: TestContext) {
   const f = await fixture(t)
   const db = drizzle(f.env.WRAPPED_DB)
-  const agent = ref<RainAgent>('all')
+  const agent = ref<Product | undefined>('codex')
   const owner = ref<string | null>('synthetic')
   const calls: string[] = []
   let last = ''
@@ -90,18 +90,30 @@ test('login cancellation, popup and redirect only resume consent and never creat
   first.begin()
   first.dispose()
   login.value = false
-  agent.value = 'all'
+  agent.value = 'codex'
   owner.value = 'synthetic'
   const second = start()
   await nextTick()
   assert.equal(agent.value, 'grok')
   assert.equal(consent, 2)
   second.dispose()
+  for (const obsolete of ['all', 'unknown']) {
+    stored = JSON.stringify({ agent: obsolete, until: Date.now() + 60000 })
+    agent.value = 'codex'
+    const resumed = start()
+    await nextTick()
+    assert.equal(agent.value, undefined)
+    assert.equal(stored, '')
+    resumed.begin()
+    assert.equal(await state.prepare(), undefined)
+    assert.equal(consent, 2)
+    resumed.dispose()
+  }
   assert.deepEqual(calls, [])
 })
 
 test('cancelling before Clerk loads or leaving a popup open past the deadline clears the pending action', async (t) => {
-  const agent = ref<RainAgent>('claude')
+  const agent = ref<Product | undefined>('claude')
   const owner = ref<string | null>()
   const open = ref(false)
   let stored = ''
@@ -132,12 +144,12 @@ test('cancelling before Clerk loads or leaving a popup open past the deadline cl
   assert.equal(stored, '')
 })
 
-test('five selections use the issued task, validated scope, real paths and identical clipboard text', async (t) => {
+test('four selections use the issued task, validated scope, real paths and identical clipboard text', async (t) => {
   const { state, agent, owner, calls, id, db } = await setup(t)
   let copied = ''
   replace(t, globalThis, 'ClipboardItem', undefined)
   replace(t, navigator, 'clipboard', { writeText: async (text: string) => { copied = text } })
-  for (const source of rainAgents) {
+  for (const source of products) {
     agent.value = source
     assert.equal(state.text.value, '')
     assert.equal(await writePrompt(() => state.prepare()), true)
@@ -145,7 +157,7 @@ test('five selections use the issued task, validated scope, real paths and ident
     const parameter = source === 'claude' ? 'claude-code' : source === 'grok' ? 'grok-cli' : source
     for (const pin of [skillDigest, collectorDigest, wrappedOrigin + '/skill.md', '--agent ' + parameter + ' --year 2026',
       wrappedOrigin + '/api/report-tasks/' + id() + '/submit', 'Expires at (UTC)', specDigest, schemaDigest,
-      'Script Mode', 'Agent Mode', 'Wait for my explicit Yes', '110000', '120000', 'Retry-After', 'CONTENT_CONFLICT']) {
+      'Script Mode', 'Agent Mode', 'Only an explicit Yes', '110000', '120000', 'Retry-After', 'CONTENT_CONFLICT']) {
       assert.ok(copied.includes(pin))
     }
     assert.ok(!/synthetic|Clerk|sk_live_|session_token|curl /i.test(copied))
@@ -155,7 +167,7 @@ test('five selections use the issued task, validated scope, real paths and ident
     assert.ok(token)
     assert.ok(await verifySubmissionToken(db, { id: id(), clerkUserId: owner.value!, agent: source, year: 2026 }, token))
   }
-  assert.equal(calls.length, 5)
+  assert.equal(calls.length, 4)
   owner.value = null
   assert.equal(state.text.value, '')
 })
@@ -224,7 +236,7 @@ test('a temporary status error hides the prompt until the same generation is con
 test('metadata cannot supply a credential and creation requires a 201 with a ticket', async (t) => {
   const { state, id } = await setup(t)
   assert.ok(await state.prepare())
-  const data = { taskId: id(), tokenVersion: 1, year: 2026, agent: 'all', status: 'awaiting_upload',
+  const data = { taskId: id(), tokenVersion: 1, year: 2026, agent: 'codex', status: 'awaiting_upload',
     expiresAt: new Date(Date.now() + 60000).toISOString(), submissionToken: 'ctw1_' + randomToken() }
   for (const response of [
     Response.json({ success: true, data }),
@@ -316,11 +328,11 @@ test('rejected deferred clipboard preserves the prepared text and a denied retry
 })
 
 test('malformed, expired or mismatched tickets cannot inject instructions', () => {
-  const ticket = { taskId: crypto.randomUUID(), year: 2026, agent: 'all' as const,
+  const ticket = { taskId: crypto.randomUUID(), year: 2026, agent: 'codex' as const,
     submissionToken: 'ctw1_' + randomToken(), expiresAt: new Date(Date.now() + 50000).toISOString() }
   for (const invalid of [{ taskId: '../other' }, { year: 2025 }, { expiresAt: new Date(0).toISOString() },
     { submissionToken: ticket.submissionToken + '\nextra' }]) {
-    assert.throws(() => createTaskPrompt('all', { ...ticket, ...invalid }))
+    assert.throws(() => createTaskPrompt('codex', { ...ticket, ...invalid }))
   }
   assert.throws(() => createTaskPrompt('grok', ticket))
 })

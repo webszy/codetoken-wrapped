@@ -1,13 +1,13 @@
+import { deleteReport } from '../../report-deletion.ts'
 import { drizzle } from 'drizzle-orm/d1'
 import { z } from 'zod'
 import { collection, createLetterTask, renewLetterTask } from '../../letters/owner.ts'
 import { products } from '../../letters/scope.ts'
-import { agents } from '../database/schema.ts'
-import { reportHistory, reportOverview } from './report-access.ts'
+import { reportHistory, reportOverviews } from './report-access.ts'
 import { getReportBody } from './report-body.ts'
 import { cancelTask, createTask, getTask, reissueToken } from './report-tasks.ts'
 
-const createBody = z.strictObject({ agent: z.enum(agents) })
+const createBody = z.strictObject({ agent: z.enum(products) })
 const renewBody = z.strictObject({ tokenVersion: z.int().positive() })
 
 const letterBody = z.strictObject({ version: z.int().positive(), agent: z.enum(products) })
@@ -15,7 +15,7 @@ function positiveId(value: string) {
   return /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value))
 }
 
-type Action = 'overview' | 'history' | 'report' | 'create' | 'status' | 'reissue' | 'letters' | 'createLetter' | 'renewLetter' | 'replaceLetter' | 'cancel'
+type Action = 'deleteReport' | 'overview' | 'history' | 'report' | 'create' | 'status' | 'reissue' | 'letters' | 'createLetter' | 'renewLetter' | 'replaceLetter' | 'cancel'
 
 export function taskEndpoint(action: Action) {
   const readOnly = ['overview', 'history', 'report', 'status', 'letters'].includes(action)
@@ -59,8 +59,18 @@ export function taskEndpoint(action: Action) {
       }
       const binding = event.context.cloudflare?.env?.WRAPPED_DB
       if (!binding?.batch || !binding.prepare) return failure(503, 'SERVICE_UNAVAILABLE')
+      if (action === 'deleteReport') {
+        if (!z.strictObject({ confirm: z.literal(true) }).safeParse(body).success) return failure(400, 'INVALID_REQUEST')
+        const data = await deleteReport(binding, auth.userId, id)
+        if (!data) return failure(404, 'NOT_FOUND')
+        setResponseStatus(event, data.status === 'deleted' ? 200 : 202)
+        return { success: true, data }
+      }
       if (action === 'overview') {
-        return { success: true, data: await reportOverview(binding, auth.userId) }
+        const reports = await reportOverviews(binding, auth.userId)
+        if (getRequestHeader(event, 'x-report-view') === 'list') return { success: true, data: reports }
+        if (reports.length > 1) return failure(409, 'REPORT_SELECTION_REQUIRED')
+        return { success: true, data: reports[0] ?? null }
       }
       if (action === 'history') {
         const before = getRequestHeader(event, 'x-before-version')
@@ -108,7 +118,12 @@ export function taskEndpoint(action: Action) {
       if (action === 'create') {
         const parsed = createBody.safeParse(body)
         if (!parsed.success) return failure(400, 'INVALID_REQUEST')
-        const data = await createTask(db, auth.userId, parsed.data.agent)
+        const data = await createTask(db, auth.userId, parsed.data.agent).catch(async (error) => {
+          if (await binding.prepare(`SELECT id FROM reports WHERE clerk_user_id=? AND year=2026
+            AND agent=? AND deleting=1`).bind(auth.userId, parsed.data.agent).first()) return null
+          throw error
+        })
+        if (!data) return failure(409, 'REPORT_DELETING')
         setResponseStatus(event, data.reused ? 200 : 201)
         return { success: true, data }
       }

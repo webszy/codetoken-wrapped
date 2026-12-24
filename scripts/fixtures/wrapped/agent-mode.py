@@ -149,8 +149,9 @@ def collect():
         "antigravity-cli": (".gemini/antigravity-cli", "antigravity_cli_sqlite"),
         "antigravity-ide": (".gemini/antigravity", "antigravity_ide_local"),
     }
-    selected = [] if choice == "all" else (list(roots)[-2:] if choice == "antigravity" else [choice])
-    for agent in selected or roots:
+    require(choice in ("codex", "claude-code", "grok-cli", "antigravity"))
+    selected = list(roots)[-2:] if choice == "antigravity" else [choice]
+    for agent in selected:
         folder, source = roots[agent]
         root = home / folder
         require(not root.is_symlink())
@@ -316,7 +317,7 @@ def collect():
         schemaVersion="1.0.0",
         metadata=dict(year=2026, startAt=iso(start), endAt=iso(end), collectedAt=cutoff, generatedAt=cutoff,
                       timeZone=zone.key, scope="current_device_available_history", collectorVersion="0.1.0"),
-        selection=dict(mode="selected" if selected else "auto", selectedAgentIds=selected,
+        selection=dict(mode="selected", selectedAgentIds=selected,
                        discoveredAgentIds=[r["agentId"] for r in coverage if r["status"] != "not_detected"],
                        includedAgentIds=[a["agentId"] for a in agents]),
         coverage=dict(status=status, agents=coverage, **bounds(rows), tokenCoverage=overall,
@@ -346,7 +347,7 @@ def validate(report):
     require(report["activity"]["activeDays"] == len(report["daily"]))
     require(report["selection"]["includedAgentIds"] == [r["agentId"] for r in report["agents"]])
     require(report["metadata"]["year"] == 2026)
-    require(report["selection"]["mode"] == ("auto" if choice == "all" else "selected"))
+    require(report["selection"]["mode"] == "selected")
     require(report == collect())  # rebuild from the original fixture before accepting serialized bytes
 
 

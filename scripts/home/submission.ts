@@ -1,3 +1,4 @@
+import { productSources } from '../../shared/wrapped/products.ts'
 import { validateReport } from '../../shared/wrapped/consistency.ts'
 import { reportByteLimit, utf8Bytes } from '../../shared/wrapped/size.ts'
 import type { tasks } from './server/database/schema.ts'
@@ -13,20 +14,31 @@ export interface Receipt {
   submittedAt: number
 }
 
-const selection = {
-  all: [], codex: ['codex'], claude: ['claude-code'], grok: ['grok-cli'],
-  antigravity: ['antigravity-cli', 'antigravity-ide'],
+// The original five adapters are accepted only on an existing legacy All task.
+const legacySources = Object.values(productSources).flat()
+
+// A retry of a terminal receipt cannot publish or replace data. Historical
+// committed documents may predate stricter admission rules.
+export async function matchesReceipt(input: unknown, digest: string) {
+  const result = validateReport(input)
+  return result.ok && await sha256(JSON.stringify(result.report)) === digest
 }
 
 export async function normalize(input: unknown, task: Pick<Task, 'year' | 'agent'>) {
   const result = validateReport(input)
   if (!result.ok) return { error: 'INVALID_REPORT' } as const
   const { report } = result
-  const expected: string[] = selection[task.agent]
+  const expected: readonly string[] = task.agent === 'all' ? legacySources : productSources[task.agent]
+  const attempts = report.coverage.agents.map(row => row.agentId)
+  const scopedIds = [...report.selection.discoveredAgentIds, ...report.selection.includedAgentIds,
+    ...report.agents.map(row => row.agentId), ...report.models.map(row => row.agentId),
+    ...report.unattributed.models.map(row => row.agentId)]
   const { mode, selectedAgentIds } = report.selection
   if (task.year !== 2026 || report.metadata.year !== task.year
     || mode !== (task.agent === 'all' ? 'auto' : 'selected')
-    || selectedAgentIds.length !== expected.length || !selectedAgentIds.every(id => expected.includes(id))) {
+    || attempts.length !== expected.length || !expected.every(id => attempts.some(value => value === id))
+    || !scopedIds.every(id => expected.includes(id))
+    || selectedAgentIds.length !== (task.agent === 'all' ? 0 : expected.length) || !selectedAgentIds.every(id => expected.includes(id))) {
     return { error: 'SCOPE_MISMATCH' } as const
   }
   // V1 diagnostics with no observations remain valid locally. Consistency

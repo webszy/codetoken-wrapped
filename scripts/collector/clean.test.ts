@@ -8,15 +8,18 @@ import { at, fixture, secret } from './testing.ts'
 
 test('cleaning rejects invalid numbers, sanitizes aliases and deduplicates only verified IDE copies', async (t) => {
   const { options } = await fixture(t)
-  const run = await dispatch('all', options)
+  const run = await dispatch('antigravity', options)
+  const single = await dispatch('codex', options)
   const tokens = { totalTokens: 3, inputTokens: 2, outputTokens: 1, cachedReadTokens: null, cacheCreationTokens: null, reasoningTokens: null }
-  const [codex, , , cli, ide] = run.batches
+  const [cli, ide] = run.batches
+  const [codex] = single.batches
   for (const batch of [cli!, ide!, codex!]) {
     const type = batch === cli ? 'antigravity_cli_sqlite' : batch === ide ? 'antigravity_ide_local' : 'codex_usage_record'
     batch.response(type, identity(batch.agentId, 'test', { responseId: 'r' }), at, secret, tokens)
   }
   codex!.response('codex_usage_record', identity('codex', 'test', { responseId: 's' }), at, secret, { ...tokens, totalTokens: Infinity })
   clean(run)
+  clean(single)
   assert.equal(cli!.records.length, 0)
   assert.equal(ide!.records.length, 1)
   assert.equal(codex!.records.length, 1)

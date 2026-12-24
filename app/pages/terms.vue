@@ -1,7 +1,9 @@
 <script setup lang="ts">
-useSeoMeta({ title: 'Terms of service', robots: 'noindex' })
+import { termsOfService } from '~/content/legal/terms'
+
+definePageMeta({ layout: false })
 </script>
 
 <template>
-  <MarketingArticle title="Terms of service" status="empty" description="This policy has not been published yet." />
+  <MarketingLegalDocument :document="termsOfService" />
 </template>

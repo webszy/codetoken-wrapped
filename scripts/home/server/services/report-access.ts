@@ -1,5 +1,5 @@
 import type { LetterDB } from '../../letters/owner.ts'
-import type { tasks } from '../database/schema.ts'
+import type { reports, tasks } from '../database/schema.ts'
 
 type Agent = typeof tasks.$inferSelect.agent
 interface OverviewRow {
@@ -7,41 +7,46 @@ interface OverviewRow {
   shareId: string
   currentTask: string | null
   currentVersion: number | null
+  reportVersion: number | null
   taskId: string | null
+  reportAgent: typeof reports.$inferSelect.agent
+  deleting: number
+  totalTokens: number | null
+  activeDays: number | null
+  archived: number
   agent: Agent
   status: 'awaiting_upload' | 'expired' | 'queued' | 'processing' | 'failed'
 }
 
-// One snapshot for the saved pointer and the most recent attempt per source.
+// One snapshot for the saved pointer and the most recent attempt per report.
 // Never infer publication from the attempt order. Expired credentials can
 // still belong to an awaiting_upload task that is eligible for reissue.
-export async function reportOverview(db: LetterDB, owner: string) {
-  const { results } = await db.prepare(`WITH mine AS (
-      SELECT id, share_id, current_version, status FROM reports WHERE clerk_user_id=? AND year=2026
-    ), attempts AS (
-      SELECT t.id, t.agent, t.expires_at, t.status, i.sequence,
-        row_number() OVER (PARTITION BY t.agent ORDER BY i.sequence DESC) AS position
-      FROM mine r JOIN report_tasks t ON t.report_id=r.id
-      JOIN report_intents i ON i.task_id=t.id
-    )
-    SELECT r.id AS reportId, r.share_id AS shareId, current.id AS currentTask, r.current_version AS currentVersion,
-      a.id AS taskId, a.agent, CASE WHEN a.status='awaiting_upload' AND a.expires_at<=unixepoch()
-        THEN 'expired' ELSE a.status END AS status
-    FROM mine r LEFT JOIN report_submissions s ON s.version=r.current_version AND s.report_json IS NOT NULL
-    LEFT JOIN report_tasks current ON current.id=s.task_id AND current.report_id=r.id
-      AND current.status='ready' AND r.status='ready'
-    LEFT JOIN attempts a ON a.position=1 AND a.status IN ('awaiting_upload','queued','processing','failed')
-    ORDER BY a.sequence DESC`).bind(owner).all<OverviewRow>()
-  const row = results[0]
-  if (!row) return null
+export async function reportOverviews(db: LetterDB, owner: string) {
+  const { results } = await db.prepare(`SELECT r.id AS reportId, r.agent AS reportAgent, (r.agent='legacy') AS archived,
+      r.deleting,r.share_id AS shareId, current.id AS currentTask,r.current_version AS currentVersion,
+      s.report_version AS reportVersion,json_extract(s.report_json,'$.summary.tokens.totalTokens') AS totalTokens,
+      json_extract(s.report_json,'$.activity.activeDays') AS activeDays,a.id AS taskId,a.agent,
+      CASE WHEN a.status='awaiting_upload' AND a.expires_at<=unixepoch() THEN 'expired' ELSE a.status END AS status
+    FROM reports r LEFT JOIN report_submissions s ON s.version=r.current_version AND s.report_id=r.id
+    LEFT JOIN report_tasks current ON current.id=s.task_id AND current.report_id=r.id AND current.status='ready'
+    LEFT JOIN report_tasks a ON a.id=r.latest_task_id AND a.report_id=r.id AND r.deleting=0
+      AND a.status IN ('awaiting_upload','queued','processing','failed')
+    WHERE r.clerk_user_id=? AND r.year=2026 ORDER BY r.agent LIMIT 5`).bind(owner).all<OverviewRow>()
+  return results.map(overview)
+}
+
+function overview(row: OverviewRow) {
   return {
-    reportId: row.reportId, year: 2026, shareId: row.shareId, path: '/r/' + row.shareId,
-    current: row.currentTask && row.currentVersion ? { taskId: row.currentTask, version: row.currentVersion } : null,
-    tasks: results.flatMap(({ taskId, agent, status }) => taskId ? [{ taskId, agent, status }] : []),
+    reportId: row.reportId, agent: row.reportAgent, readOnly: !!row.archived,
+    deleting: !!row.deleting, totalTokens: row.totalTokens, activeDays: row.activeDays,
+    year: 2026, shareId: row.shareId, path: '/r/' + row.shareId,
+    current: row.currentTask && row.currentVersion ? { taskId: row.currentTask, version: row.currentVersion, reportVersion: row.reportVersion } : null,
+    tasks: row.taskId ? [{ taskId: row.taskId, agent: row.agent, status: row.status }] : [],
   }
 }
 
 interface VersionRow {
+  reportVersion: number
   taskId: string
   version: number
   agent: Agent
@@ -61,14 +66,14 @@ const pageSize = 10
 export async function reportHistory(db: LetterDB, owner: string, reportId: string, before?: number) {
   // Version is only a pagination cursor. The current flag always comes from reports.
   const { results } = await db.prepare(`WITH mine AS (
-      SELECT id, current_version FROM reports WHERE clerk_user_id=? AND year=2026 AND id=?
+      SELECT id, current_version FROM reports WHERE clerk_user_id=? AND year=2026 AND id=? AND deleting=0
     ), page AS (
       SELECT t.id AS taskId, t.agent, s.version FROM mine r
-      JOIN report_tasks t ON t.report_id=r.id AND t.status='ready'
-      JOIN report_submissions s ON s.task_id=t.id AND s.report_json IS NOT NULL
+      JOIN report_submissions s ON s.report_id=r.id AND s.report_json IS NOT NULL
+      JOIN report_tasks t ON t.id=s.task_id AND t.report_id=r.id AND t.status='ready'
       WHERE s.version<=? ORDER BY s.version DESC LIMIT ?
     )
-    SELECT p.taskId, p.agent, p.version, p.version=r.current_version AS isCurrent,
+    SELECT p.taskId, p.agent, p.version, s.report_version AS reportVersion, p.version=r.current_version AS isCurrent,
       json_extract(s.report_json,'$.metadata.generatedAt') AS generatedAt,
       json_extract(s.report_json,'$.metadata.endAt') AS endAt,
       json_extract(s.report_json,'$.metadata.timeZone') AS timeZone,

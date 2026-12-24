@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { setTimeout as wait } from 'node:timers/promises'
 import { issue } from './credential.ts'
 import { collection, createLetterTask, renewLetterTask } from './letters/owner.ts'
-import { issueLetter, products } from './letters/scope.ts'
+import { issueLetter } from './letters/scope.ts'
 import { synthetic } from './synthetic.ts'
 import { sample } from './synthetic-letters.ts'
 
@@ -65,7 +65,7 @@ async function snapshot(expected) {
     await wait(2500)
     const state = await collection(db, owner, reportId)
     if (state && state.received === expected) {
-      assert.equal(state.expected, 4)
+      assert.equal(state.expected, 1)
       assert.ok(!/submissionToken|ctl1_|tokenHash|clerkUserId/.test(JSON.stringify(state)))
       console.log('D1', state.version, state.received, '/', state.expected, state.slots.map(s => s.status))
       return state
@@ -78,58 +78,46 @@ console.log('Private report', reportId)
 await request('guest read', reportPath + '/letters', 401)
 await request('guest issue', reportPath + '/letter-tasks', 401, { agent: 'codex', version: 1 })
 await request('guest renew', '/api/letter-tasks/' + crypto.randomUUID() + '/reissue', 401, { tokenVersion: 1 })
-const stats = await issue({ id: statsId, clerkUserId: owner, year: 2026, agent: 'all' }, new Date())
-remote(`INSERT INTO reports(id,clerk_user_id,year,share_id,created_at,updated_at)
-  VALUES (?,?,2026,?,unixepoch(),unixepoch());
+const stats = await issue({ id: statsId, clerkUserId: owner, year: 2026, agent: 'codex' }, new Date())
+remote(`INSERT INTO reports(id,clerk_user_id,year,agent,share_id,created_at,updated_at)
+  VALUES (?,?,2026,'codex',?,unixepoch(),unixepoch());
   INSERT INTO report_tasks(id,report_id,clerk_user_id,year,agent,token_hash,expires_at,created_at,updated_at)
-  VALUES (?,?,?,2026,'all',?,unixepoch()+1800,unixepoch(),unixepoch())`,
+  VALUES (?,?,?,2026,'codex',?,unixepoch()+1800,unixepoch(),unixepoch())`,
 reportId, owner, crypto.randomUUID(), statsId, reportId, owner, stats.tokenHash)
-await request('typed stats', statsPath, 202, synthetic(5, 3, false, 30), stats.token)
+await request('typed stats', statsPath, 202, synthetic(1, 3, false, 30), stats.token)
 const { version } = await snapshot(0)
 assert.equal(await collection(db, 'other-synthetic', reportId), null)
-const tasks = {}
-for (const agent of products) {
-  const task = await createLetterTask(db, owner, reportId, version, agent)
-  assert.ok(task.submissionToken)
-  tasks[agent] = task
-}
-const path = task => '/api/letter-tasks/' + task.taskId + '/submit'
-const first = tasks.codex
-const firstPath = path(first)
-const copy = sample('codex')
-await request('wrong scope', firstPath, 401, copy, stats.token)
-await request('wrong direction', statsPath, 401, copy, first.submissionToken)
-await request('wrong slot', firstPath, 403, sample('grok'), first.submissionToken)
-await request('wrong task', firstPath, 401, copy, tasks.grok.submissionToken)
-await request('missing consent', firstPath, 400, copy, first.submissionToken, false)
-await request('extra fields', firstPath, 422, { ...copy, memory: 'synthetic' }, first.submissionToken)
-await request('length', firstPath, 422, { ...copy, outlook: '愿'.repeat(201) }, first.submissionToken)
-await request('bytes', firstPath, 413, { ...copy, outlook: '愿'.repeat(1500) }, first.submissionToken)
-await request('first', firstPath, 202, copy, first.submissionToken)
-await request('replay', firstPath, 202, copy, first.submissionToken)
-await request('overwrite', firstPath, 409, { ...copy, outlook: '愿你继续探索。' }, first.submissionToken)
-await snapshot(1)
-assert.equal((await createLetterTask(db, owner, reportId, version, 'codex')).error, 'ALREADY_RECEIVED')
-const grok = tasks.grok
-const old = await issueLetter({ id: grok.taskId, clerkUserId: owner, reportId, year: 2026, version, agent: 'grok',
+const first = await createLetterTask(db, owner, reportId, version, 'codex')
+assert.ok(first.submissionToken)
+const firstPath = '/api/letter-tasks/' + first.taskId + '/submit'
+const old = await issueLetter({ id: first.taskId, clerkUserId: owner, reportId, year: 2026, version, agent: 'codex',
   tokenVersion: 1 }, Date.now() - 3600000)
 remote(`UPDATE letter_tasks SET created_at=unixepoch()-3600,expires_at=?,token_hash=?
-  WHERE id=? AND report_id=? AND clerk_user_id=? AND status='awaiting_letter' AND agent='grok'`,
-old.expiresAt, old.hash, grok.taskId, reportId, owner)
-assert.equal((await request('expired', path(grok), 401, sample('grok'), old.token)).code, 'TOKEN_EXPIRED')
-tasks.grok = await renewLetterTask(db, owner, grok.taskId, 1)
-assert.equal(tasks.grok.tokenVersion, 2)
-await request('revoked', path(grok), 401, sample('grok'), old.token)
-for (const agent of products.slice(1)) {
-  const task = tasks[agent]
-  await request(agent, path(task), 202, sample(agent), task.submissionToken)
-}
-const final = await snapshot(4)
+  WHERE id=? AND report_id=? AND clerk_user_id=? AND status='awaiting_letter' AND agent='codex'`,
+old.expiresAt, old.hash, first.taskId, reportId, owner)
+assert.equal((await request('expired', firstPath, 401, sample('codex'), old.token)).code, 'TOKEN_EXPIRED')
+const renewed = await renewLetterTask(db, owner, first.taskId, 1)
+assert.equal(renewed.tokenVersion, 2)
+await request('revoked', firstPath, 401, sample('codex'), old.token)
+const copy = sample('codex')
+await request('wrong scope', firstPath, 401, copy, stats.token)
+await request('wrong direction', statsPath, 401, copy, renewed.submissionToken)
+await request('wrong slot', firstPath, 403, sample('grok'), renewed.submissionToken)
+await request('wrong task', '/api/letter-tasks/' + crypto.randomUUID() + '/submit', 401, copy, renewed.submissionToken)
+await request('missing consent', firstPath, 400, copy, renewed.submissionToken, false)
+await request('extra fields', firstPath, 422, { ...copy, memory: 'synthetic' }, renewed.submissionToken)
+await request('length', firstPath, 422, { ...copy, outlook: '愿'.repeat(201) }, renewed.submissionToken)
+await request('bytes', firstPath, 413, { ...copy, outlook: '愿'.repeat(1500) }, renewed.submissionToken)
+await request('first', firstPath, 202, copy, renewed.submissionToken)
+await request('replay', firstPath, 202, copy, renewed.submissionToken)
+await request('overwrite', firstPath, 409, { ...copy, outlook: '愿你继续探索。' }, renewed.submissionToken)
+assert.equal((await createLetterTask(db, owner, reportId, version, 'codex')).error, 'ALREADY_RECEIVED')
+const final = await snapshot(1)
 for (const slot of final.slots) {
   assert.ok(JSON.stringify({ agent: slot.agent, ...slot.letter }) === JSON.stringify(sample(slot.agent)))
 }
 const [row] = remote(`SELECT r.status,r.is_public,count(l.id) AS n FROM reports r
   JOIN report_letters l ON l.report_id=r.id AND l.version=r.current_version
   WHERE r.id=? AND r.clerk_user_id=? GROUP BY r.id`, reportId, owner)
-assert.deepEqual(row, { status: 'ready', is_public: 0, n: 4 })
-console.log('Verified all four exact letters and private ready report')
+assert.deepEqual(row, { status: 'ready', is_public: 0, n: 1 })
+console.log('Verified the exact confirmed letter and private ready report')

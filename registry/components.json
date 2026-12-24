@@ -153,6 +153,19 @@
         { "name": "actions", "description": "Error 上的操作" }
       ],
       "states": ["loading", "empty", "error", "ready"]
+    },
+    {
+      "name": "MarketingLegalDocument",
+      "slug": "marketing-legal-document",
+      "category": "marketing",
+      "purpose": "带章节目录、隐私承诺和法务导航的长文协议页面。",
+      "source": "app/components/marketing/LegalDocument.vue",
+      "docs": "docs/design-system/marketing-legal-document.md",
+      "props": [
+        { "name": "document", "type": "LegalDocument", "required": true, "description": "协议的标题、日期、SEO 描述和章节内容" }
+      ],
+      "slots": [],
+      "states": []
     }
   ]
 }

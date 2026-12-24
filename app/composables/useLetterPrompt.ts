@@ -11,7 +11,7 @@ export interface Slot {
   canReplace: boolean
   recoverable: boolean
 }
-interface Collection { reportId: string, version: number, slots: Slot[] }
+interface Collection { reportVersion?: number, reportId: string, version: number, slots: Slot[] }
 class LetterError extends Error {}
 
 async function request(path: string, signal: AbortSignal, payload?: object) {
@@ -117,9 +117,11 @@ export function useLetterPrompt(owner: Ref<string | null | undefined>) {
       signal.throwIfAborted()
       if (data.reportId !== task.reportId || data.version !== task.version || data.year !== reportYear
         || !Array.isArray(data.slots) || data.slots.length !== data.expected) throw new Error('INVALID_COLLECTION')
-      const slots: Slot[] = data.slots.map(parseSlot)
-      if (new Set(slots.map(slot => slot.agent)).size !== slots.length) throw new Error('DUPLICATE_SLOT')
-      current.value = { reportId: task.reportId, version: task.version, slots }
+      if (data.readOnly || task.readOnly) throw new LetterError('This archived report is read-only. Its saved letters are available in the report.')
+      if (data.expected !== 1) throw new Error('INVALID_COLLECTION')
+      const slot = parseSlot(data.slots[0])
+      if (slot.agent !== task.agent) throw new Error('INVALID_SLOT')
+      current.value = { reportVersion: task.reportVersion, reportId: task.reportId, version: task.version, slots: [slot] }
       return undefined
     })
   }

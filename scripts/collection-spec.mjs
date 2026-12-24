@@ -23,8 +23,8 @@ const codex = '.codex/sessions/rollout-example.jsonl'
 const single = { [codex]: [meta('a'), response, response] }
 const examples = [
   ['Codex · duplicated response, 120 tokens once', 'codex', single],
-  ['All · two sources, 215 tokens, reasoning only partially observed', 'all',
-    { ...single, '.claude/projects/demo/log.jsonl': [{ ...claude, message: { ...claude.message, stop_reason: null } }, claude] }],
+  ['Claude · streaming revisions, 95 tokens', 'claude-code',
+    { '.claude/projects/demo/log.jsonl': [{ ...claude, message: { ...claude.message, stop_reason: null } }, claude] }],
   ['Codex · partial coverage, measured zero and missing subfields', 'codex',
     { [codex]: [meta('a'), detail('zero', { usage: usage(0), model: 'gpt-5' }),
       detail('other', { usage: { total_tokens: 7 }, model: 'private-example' }, at)] }],

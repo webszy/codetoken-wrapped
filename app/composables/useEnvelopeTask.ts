@@ -80,6 +80,7 @@ export function useEnvelopeTask(
   let attempts = 0
   let retryAt = 0
   let stopped = false
+  let observedReportId: string | undefined
   let opened = false
   // Replay closes the envelope but keeps this viewing session bound to its book.
   let pinned = false
@@ -114,6 +115,7 @@ export function useEnvelopeTask(
     let notBefore = 0
     let current: ReportKey | undefined
     let historical = false
+    let resultReadOnly = false
     try {
       // Serialize reads across windows of the same origin when Web Locks is available.
       const read = async () => {
@@ -132,11 +134,13 @@ export function useEnvelopeTask(
       else if (response.status === 200) {
         if (result?.success === true) {
           next = envelopeState(result.data, id)
+          if (validId(result.data.reportId)) observedReportId = result.data.reportId
           const prior = confirmed.value
           // An explicit saved view or a previously opened book may stay on a
           // superseded task. A pending task link still requires a current result.
           if (next === 'ready' || next === 'superseded') {
             const { reportId, version } = result.data
+            resultReadOnly = result.data.readOnly === true
             historical = next === 'superseded'
             if (requestedVersion !== undefined && requestedVersion !== version) next = 'unavailable'
             else if (prior && (prior.reportId !== reportId || prior.version !== version)) next = 'superseded'
@@ -167,7 +171,7 @@ export function useEnvelopeTask(
     retryAt = notBefore
     state.value = next
     if (next === 'ready' && current) {
-      readOnly.value = historical
+      readOnly.value = historical || resultReadOnly
       confirmed.value = current
       if (open && !opened) {
         opened = true
@@ -197,6 +201,7 @@ export function useEnvelopeTask(
   watch([taskId, session], () => {
     opened = false
     pinned = false
+    observedReportId = undefined
     confirmed.value = undefined
     readOnly.value = false
     retryAt = 0
@@ -205,7 +210,13 @@ export function useEnvelopeTask(
     refresh()
   }, { immediate: true, flush: 'sync' })
   watch(visible, refresh, { flush: 'sync' })
+  const channel = typeof window !== 'undefined' && window.BroadcastChannel
+    ? new BroadcastChannel('wrapped:report-deletion') : undefined
+  if (channel) channel.onmessage = (event) => {
+    if (event.data === observedReportId) refresh()
+  }
   onScopeDispose(() => {
+    channel?.close()
     stopped = true
     cancel()
   })

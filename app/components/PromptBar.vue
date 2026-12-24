@@ -1,33 +1,50 @@
 <script setup lang="ts">
 import { writePrompt } from '~/utils/prompt-clipboard'
-import { privateReportPath, taskLabels, useReportAccess, type Attempt } from '~/composables/useReportAccess'
-import { rainAgents, type RainAgent } from '~/constants/rain-content'
+import { privateReportPath, taskLabels, useReportAccess, type Attempt, type Overview } from '~/composables/useReportAccess'
+import { isProduct, products, type Product } from '../../shared/wrapped/products.ts'
+import type { RainAgent } from '~/constants/rain-content'
 import { reportYear, skillPath, wrappedOrigin } from '~/constants/prompt'
 import { letterNames } from '~/constants/letter-prompt'
 import { promptPrivacy } from '~/constants/prompt-privacy'
 
 const props = defineProps<{ prompt: string }>()
 const skillSource = wrappedOrigin + skillPath
-const agent = defineModel<RainAgent>('agent', { required: true })
+const agent = defineModel<Product>('agent')
 const development = import.meta.dev
 const owner = useState<string | null | undefined>('wrapped-prompt-owner')
 const { isOpen, open: openLogin } = useLoginModal()
 const { text, busy, decision, notice, prepare, restore, reset, checkExpiry, taskId } = usePromptTask(agent, owner)
 const reportsOpen = useState('wrapped-reports-open', () => false)
 const access = useReportAccess(owner, reportsOpen)
-const { overview, history, listing, state: accessState } = access
-const source = ref<RainAgent>(agent.value)
+const { reports, history, listing, selected, removing, state: accessState } = access
+const deleteTarget = shallowRef<Overview>()
 const sourceName = (value: RainAgent) => value === 'all' ? 'All' : letterNames[value]
-const sources = rainAgents.map(value => ({ value, label: sourceName(value) }))
-watch(reportsOpen, (open) => {
-  if (open) source.value = agent.value
+const reportName = (value: Overview['agent']) => value === 'legacy' ? 'Legacy Wrapped' : letterNames[value] + ' Wrapped'
+const rows = computed(() => {
+  const types: Overview['agent'][] = [...products]
+  if (reports.value.some(r => r.agent === 'legacy')) types.push('legacy')
+  return types.map(product => ({ product, report: reports.value.find(r => r.agent === product) }))
 })
+watch([reportsOpen, owner], () => { deleteTarget.value = undefined })
 
-async function manage(attempt?: Attempt) {
+function confirmDelete() {
+  const target = deleteTarget.value
+  if (!target) return
+  deleteTarget.value = undefined
+  if (agent.value === target.agent) {
+    reset()
+    if (!letterMode.value) resetPrompt()
+  }
+  if (current.value?.reportId === target.reportId || reportTaskId.value === target.current?.taskId) closeLetters()
+  void access.remove(target.reportId)
+}
+
+async function manage(selected: Overview['agent'], attempt?: Attempt) {
   if (!owner.value || busy.value || state.value === 'copying') return
+  if (!isProduct(selected)) return
   const account = owner.value
   reportsOpen.value = false
-  agent.value = attempt?.agent ?? source.value
+  agent.value = selected
   await nextTick()
   if (owner.value !== account) return
   showConsent()
@@ -134,7 +151,7 @@ function scrollToEnd(element: HTMLElement, signal: AbortSignal) {
 }
 
 function showConsent() {
-  if (state.value === 'copying') return
+  if (!isProduct(agent.value) || state.value === 'copying') return
   closeLetters()
   decision.value = undefined
   notice.value = ''
@@ -278,7 +295,7 @@ onBeforeUnmount(() => {
         :close="state !== 'copying'"
         scrollable
         :description="letterMode
-          ? 'Use a separate prompt for each author. Each letter stays private and optional. Approve both sentences before sending them.'
+          ? 'The selected agent can write one optional, private letter for this version. Approve both sentences before sending them.'
           : 'CodeToken Wrapped collects and analyzes your AI coding history locally on your device. This includes parsing, cleaning, and aggregating usage data.'"
         :ui="{
           overlay: 'z-50 overscroll-contain bg-neutral-950/60 backdrop-blur-sm motion-reduce:animate-none!',
@@ -295,7 +312,7 @@ onBeforeUnmount(() => {
         <UButton
           type="button"
           class="copy-button"
-          :aria-disabled="state === 'copying'"
+          :disabled="!agent" :aria-disabled="!agent || state === 'copying'"
           :aria-busy="state === 'copying'"
         >
           <Transition name="copy-icon">
@@ -317,7 +334,7 @@ onBeforeUnmount(() => {
         </template>
         <template #body>
           <template v-if="letterMode">
-            <p>Use the task ID from your Report Prompt, never the credential. Give each letter prompt only to the named agent.</p>
+            <p>Use the task ID from your Report Prompt, never the credential. Give the letter prompt only to the named agent.</p>
             <div v-if="!letterText" class="flex flex-wrap items-end gap-2">
               <UFormField label="Report task ID" class="min-w-0 flex-1">
                 <UInput
@@ -334,7 +351,7 @@ onBeforeUnmount(() => {
               <template #loading><p role="status">Checking your letter task…</p></template>
               <template #error><p role="alert">{{ letterNotice }}</p></template>
               <template v-if="current">
-                <p>2026 · Version {{ current.version }}. Each prompt is valid for 30 minutes. Reissuing disables the old prompt. Replacing also discards a pending delivery.</p>
+                <p>2026 · Version {{ current.reportVersion }}. Each prompt is valid for 30 minutes. Reissuing disables the old prompt. Replacing also discards a pending delivery.</p>
                 <div v-for="slot in current.slots" :key="slot.agent" class="flex flex-wrap items-center gap-2">
                   <span class="mr-auto">{{ letterNames[slot.agent] }}</span>
                   <UButton v-if="!slot.taskId" @click="copyLetter(slot, 'create')">Copy letter prompt</UButton>
@@ -372,13 +389,13 @@ onBeforeUnmount(() => {
               </p>
               <p v-else-if="decision" role="status">{{ decision.description }}</p>
               <p v-else-if="!development">
-                Continue to create or reuse a private 2026 task for {{ agent === 'all' ? 'all supported agents' : agent }}.
+                Continue to create or reuse a private 2026 task for {{ agent }}.
                 The prompt includes a 30-minute submission credential. Share it only with your trusted agent.
                 Your current report stays available.
               </p>
             </UiAsyncState>
             <section v-if="!decision && !cancelling">
-              <h3 class="font-semibold text-neutral-50">What stays on your device:</h3>
+              <h3 class="font-semibold text-neutral-50">Excluded from statistics submissions</h3>
               <ul class="mt-2.5 space-y-2">
                 <li v-for="item in promptPrivacy.localItems" :key="item.label" class="flex gap-3">
                   <UIcon :name="item.icon" class="mt-0.5 size-[18px] shrink-0 text-secondary-200" aria-hidden="true" />
@@ -391,6 +408,15 @@ onBeforeUnmount(() => {
               <p v-for="paragraph in promptPrivacy.uploadNotice" :key="paragraph" class="mt-1">
                 {{ paragraph }}
               </p>
+              <NuxtLink
+                to="/privacy"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="mt-2 inline-flex min-h-8 items-center text-secondary-200 underline underline-offset-4"
+                no-prefetch
+              >
+                Privacy Policy<span class="sr-only"> (opens in a new tab)</span>
+              </NuxtLink>
             </section>
             <UButton v-if="!development && owner && !cancelling" :disabled="busy || state === 'copying'" variant="link" @click="openLetters">
               Letter Prompts
@@ -431,22 +457,37 @@ onBeforeUnmount(() => {
     </div>
     <UModal
       v-if="owner" v-model:open="reportsOpen" scrollable
-      :title="listing ? 'Report versions' : 'My 2026 Wrapped'"
-      :description="listing ? 'Saved reports include their own letters. Older versions are read-only.' : 'Your saved report stays available while a new one is being prepared.'"
-      :ui="{ content: 'dark max-w-lg bg-neutral-950/95 ring-white/15 rounded-3xl', body: 'space-y-5 text-sm text-neutral-200' }"
+      :title="deleteTarget ? 'Delete your ' + reportName(deleteTarget.agent) + '?' : listing ? 'Report versions' : 'My 2026 Wrapped'"
+      :description="listing ? 'Saved reports include their own letters. Older versions are read-only.' : undefined"
+      :ui="{
+        overlay: 'z-50 overscroll-contain bg-neutral-950/60 backdrop-blur-[3px] motion-reduce:animate-none!',
+        content: 'dark max-w-[30rem] divide-y-0 rounded-3xl bg-neutral-950/85 ring-secondary-200/20 shadow-md backdrop-blur-xl motion-reduce:animate-none!',
+        header: 'min-h-0 px-5 pt-5 pb-0 pe-14 sm:px-6 sm:pt-6 sm:pe-16',
+        title: 'font-[Unbounded,system-ui,sans-serif] text-lg font-medium tracking-tight text-neutral-50 sm:text-xl',
+        description: 'mt-2 text-neutral-300',
+        close: 'end-3 top-3 size-9 justify-center rounded-full text-neutral-400 hover:bg-white/10 hover:text-white focus-visible:outline-secondary-200',
+        body: 'space-y-4 px-5 pt-2 pb-4 text-sm leading-relaxed text-neutral-300 sm:px-6 sm:pt-2 sm:pb-5 [&_button]:rounded-full [&_a]:rounded-full',
+      }"
     >
       <template #body>
-        <UiAsyncState :status="accessState" title="Could not load your reports">
+        <div v-if="deleteTarget" class="space-y-4">
+          <p>This permanently deletes this report, all its versions and letters. Its share link will stop working. Your other reports will stay available.</p>
+          <div class="flex justify-end gap-2">
+            <UButton variant="ghost" color="neutral" @click="deleteTarget = undefined">Cancel</UButton>
+            <UButton color="error" @click="confirmDelete">Delete Report</UButton>
+          </div>
+        </div>
+        <UiAsyncState v-else :status="accessState" title="Could not load your reports">
           <template #actions>
-            <UButton color="neutral" variant="outline" @click="access.load()">Retry</UButton>
+            <UButton color="secondary" variant="soft" @click="access.load()">Retry</UButton>
           </template>
           <template v-if="listing && history">
             <UiAsyncState :status="history.versions.length ? 'ready' : 'empty'" title="No more saved versions">
-              <ul class="divide-y divide-white/10">
-                <li v-for="item of history.versions" :key="item.version" class="py-3 first:pt-0">
+              <ul class="mt-3 space-y-2">
+                <li v-for="item of history.versions" :key="item.version" class="rounded-2xl bg-white/5 px-3.5 py-2.5">
                   <div class="flex items-center justify-between gap-2">
-                    <strong>Version {{ item.version }} · {{ sourceName(item.agent) }}{{ item.isCurrent ? ' · Current' : '' }}</strong>
-                    <UButton :href="privateReportPath(item)" external target="_blank" rel="noopener noreferrer" variant="link">
+                    <strong>Version {{ item.reportVersion }} · {{ sourceName(item.agent) }}{{ item.isCurrent ? ' · Current' : '' }}</strong>
+                    <UButton :href="privateReportPath(item)" external target="_blank" rel="noopener noreferrer" color="secondary" variant="link">
                       View
                     </UButton>
                   </div>
@@ -455,40 +496,49 @@ onBeforeUnmount(() => {
                 </li>
               </ul>
             </UiAsyncState>
-            <div class="flex justify-between">
-              <UButton variant="ghost" color="neutral" @click="access.load()">Back to report</UButton>
-              <UButton v-if="history.next" variant="outline" color="neutral" @click="access.load(true, history.next)">Older versions</UButton>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <UButton variant="ghost" color="neutral" @click="access.load()">Back to reports</UButton>
+              <UButton v-if="history.next" variant="soft" color="secondary" @click="access.load(selected, history.next)">Older versions</UButton>
             </div>
           </template>
           <template v-else>
-            <div v-if="overview?.current" class="flex flex-wrap items-center justify-between gap-2">
-              <UButton :href="privateReportPath(overview.current)" external target="_blank" rel="noopener noreferrer" color="neutral">
-                Open version {{ overview.current.version }}
-              </UButton>
-              <UButton variant="link" @click="access.load(true)">Version history</UButton>
-            </div>
-            <UiAsyncState v-else-if="!overview?.tasks.length" status="empty" title="Create your first 2026 report" />
-            <ul v-if="overview?.tasks.length" class="divide-y divide-white/10">
-              <li v-for="item in overview.tasks" :key="item.taskId" class="flex flex-wrap items-center gap-2 py-2">
-                <span class="mr-auto">{{ sourceName(item.agent) }} · {{ taskLabels[item.status] }}</span>
-                <UButton
-                  v-if="item.status !== 'failed' && item.status !== 'expired'" :href="privateReportPath(item)"
-                  external target="_blank" rel="noopener noreferrer" variant="link"
-                >Envelope</UButton>
-                <UButton color="neutral" variant="outline" :disabled="busy" @click="manage(item)">
-                  {{ item.status === 'failed' ? 'Retry' : 'Manage task' }}
-                </UButton>
-              </li>
-            </ul>
-            <div class="space-y-3 border-t border-white/10 pt-4">
-              <URadioGroup v-model="source" :items="sources" orientation="horizontal" aria-label="Report source" :ui="{ fieldset: 'flex-wrap' }" />
-              <div class="flex items-center justify-between gap-2">
-                <UButton color="neutral" :disabled="busy" @click="manage()">
-                  {{ overview?.current ? 'Regenerate report' : 'Create report' }}
-                </UButton>
-                <UButton color="neutral" variant="ghost" @click="access.load()">Refresh</UButton>
-              </div>
-            </div>
+            <article v-for="{ product, report } in rows" :key="product" class="space-y-2 rounded-2xl bg-white/5 px-4 py-3">
+              <h3 class="font-semibold text-neutral-50">{{ reportName(product) }}</h3>
+              <template v-if="report?.deleting || (report && removing === report.reportId)">
+                <p role="status">Deleting report…</p>
+                <UButton v-if="report && !removing" variant="link" @click="access.remove(report.reportId)">Check deletion</UButton>
+              </template>
+              <template v-else-if="report">
+                <p v-if="report.current">
+                  Ready · {{ report.totalTokens?.toLocaleString() ?? 'Unknown' }} tokens · {{ report.activeDays ?? 'Unknown' }} active days
+                </p>
+                <p v-else-if="!report.tasks.length">No saved version</p>
+                <div v-for="attempt in report.tasks" :key="attempt.taskId" class="flex flex-wrap items-center gap-2">
+                  <span>{{ taskLabels[attempt.status] }}</span>
+                  <UButton
+                    v-if="['queued','processing','awaiting_upload'].includes(attempt.status)" :href="privateReportPath(attempt)"
+                    external target="_blank" rel="noopener noreferrer" variant="link">View progress</UButton>
+                  <UButton v-if="product !== 'legacy'" variant="soft" @click="manage(product, attempt)">
+                    {{ attempt.status === 'failed' ? 'Retry' : attempt.status === 'awaiting_upload' ? 'Resume / Copy Prompt' : 'Manage task' }}
+                  </UButton>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <UButton
+                    v-if="report.current" :href="privateReportPath(report.current)" external target="_blank"
+                    rel="noopener noreferrer" color="secondary" variant="soft">View</UButton>
+                  <UButton v-if="product !== 'legacy' && !report.tasks.length" color="secondary" variant="soft" @click="manage(product)">
+                    {{ report.current ? 'Regenerate' : 'Create Wrapped' }}
+                  </UButton>
+                  <UButton v-if="report.current" variant="link" @click="access.load(report.reportId)">History</UButton>
+                  <UButton color="error" variant="ghost" @click="deleteTarget = report">Delete</UButton>
+                </div>
+              </template>
+              <template v-else>
+                <p>Not created</p>
+                <UButton color="secondary" variant="soft" @click="manage(product)">Create Wrapped</UButton>
+              </template>
+            </article>
+            <UButton color="neutral" variant="ghost" icon="i-lucide-rotate-ccw" @click="access.load()">Refresh</UButton>
           </template>
         </UiAsyncState>
       </template>
@@ -515,10 +565,21 @@ onBeforeUnmount(() => {
     <div class="prompt-privacy" data-reveal>
       <p class="flex items-center justify-center gap-1.5">
         <UIcon name="i-lucide-lock-keyhole" class="size-3.5 shrink-0" aria-hidden="true" />
-        {{ development ? 'Your data stays on your device.' : 'You approve each report and letter before sending.' }}
+        {{ development ? 'Local preview · no submission to CodeToken.' : 'You approve each report and letter before sending.' }}
       </p>
-      <!-- /privacy is still an unpublished placeholder and is absent from the static site. -->
-      <span class="text-neutral-400" title="This policy has not been published yet.">Privacy Policy</span>
+      <details class="mx-auto max-w-lg">
+        <summary class="cursor-pointer text-neutral-400">Data privacy</summary>
+        <p v-for="paragraph in promptPrivacy.uploadNotice" :key="paragraph" class="mt-1">{{ paragraph }}</p>
+        <NuxtLink
+          to="/privacy"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="mt-1 inline-flex min-h-8 items-center text-secondary-200 underline underline-offset-4"
+          no-prefetch
+        >
+          Privacy Policy<span class="sr-only"> (opens in a new tab)</span>
+        </NuxtLink>
+      </details>
     </div>
   </div>
 </template>
@@ -780,7 +841,7 @@ onBeforeUnmount(() => {
   text-shadow: 0 1px 4px var(--ui-color-neutral-950);
 }
 
-.prompt-privacy span {
+.prompt-privacy summary {
   font-size: .8125rem;
 }
 

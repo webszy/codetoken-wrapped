@@ -3,8 +3,7 @@ import { readFileSync } from 'node:fs'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { afterEach, beforeEach, test } from 'node:test'
 import { drizzle } from 'drizzle-orm/sqlite-proxy'
-import { rainAgents } from '../app/constants/rain-content.ts'
-import { agents } from './home/server/database/schema.ts'
+import { products } from '../shared/wrapped/products.ts'
 import { createTask, getTask, reissueToken, verifySubmissionToken } from './home/server/services/report-tasks.ts'
 
 let sqlite: DatabaseSync
@@ -19,6 +18,8 @@ beforeEach(() => {
   sqlite.exec(readFileSync('scripts/home/drizzle/0001_report_upload.sql', 'utf8'))
   sqlite.exec(readFileSync('scripts/home/drizzle/0002_report_letters.sql', 'utf8'))
   sqlite.exec(readFileSync('scripts/home/drizzle/0003_reliability.sql', 'utf8'))
+  sqlite.exec(readFileSync('scripts/home/drizzle/0004_single_agent_reports.sql', 'utf8'))
+  sqlite.exec(readFileSync('scripts/home/drizzle/0005_report_deletion.sql', 'utf8'))
   const query = (sql: string, params: SQLInputValue[]) => {
     const stmt = sqlite.prepare(sql)
     stmt.setReturnArrays(true)
@@ -40,9 +41,14 @@ beforeEach(() => {
 afterEach(() => sqlite.close())
 
 test('same-source concurrent creation issues once and never returns the hash or owner', async () => {
-  const results = await Promise.all(Array.from({ length: 6 }, () => createTask(db, owner, 'all', now)))
+  const results = await Promise.all(Array.from({ length: 6 }, () => createTask(db, owner, 'codex', now)))
   const first = results.find(t => !t.reused)!
   assert.equal(new Set(results.map(t => t.taskId)).size, 1)
+  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM reports').get()!.n, 1)
+  assert.throws(() => sqlite.exec(`INSERT INTO reports(id,clerk_user_id,year,agent,share_id,created_at,updated_at)
+    SELECT 'duplicate',clerk_user_id,year,agent,'duplicate-share',0,0 FROM reports`), /UNIQUE/)
+  assert.throws(() => sqlite.exec(`INSERT INTO reports(id,clerk_user_id,year,agent,share_id,created_at,updated_at)
+    VALUES ('invalid','other',2026,'all','invalid-share',0,0)`), /CHECK/)
   assert.equal(results.filter(t => 'submissionToken' in t).length, 1)
   assert.equal(first.status, 'awaiting_upload')
   assert.deepEqual(first.expiresAt, later)
@@ -57,17 +63,18 @@ test('same-source concurrent creation issues once and never returns the hash or 
   assert.ok(row.token_hash !== first.submissionToken)
 })
 
-test('one private report per year and owner across agents, independent stable public id', async () => {
-  assert.deepEqual([...agents].sort(), [...rainAgents].sort())
-  const rows = await Promise.all(agents.map(agent => createTask(db, owner, agent, now)))
-  assert.equal(new Set(rows.map(t => t.reportId)).size, 1)
-  assert.equal(new Set(rows.map(t => t.taskId)).size, 5)
+test('one private report per year, owner and product, independent stable public id', async () => {
+  await assert.rejects(createTask(db, owner, 'all', now), /INVALID_AGENT/)
+  const rows = await Promise.all(products.map(agent => createTask(db, owner, agent, now)))
+  assert.equal(new Set(rows.map(t => t.reportId)).size, 4)
+  assert.equal(new Set(rows.map(t => t.taskId)).size, 4)
   const first = rows[0]!
-  const report = sqlite.prepare('SELECT * FROM reports').get()!
+  const report = sqlite.prepare('SELECT * FROM reports WHERE id=?').get(first.reportId)!
   assert.equal(report.is_public, 0)
   assert.equal(report.status, 'draft')
   assert.ok(![first.reportId, first.taskId, first.submissionToken].includes(String(report.share_id)))
-  const other = await createTask(db, 'user_b', 'all', now)
+  assert.equal(sqlite.prepare('SELECT count(DISTINCT share_id) AS n FROM reports').get()!.n, 4)
+  const other = await createTask(db, 'user_b', 'codex', now)
   assert.notEqual(other.reportId, first.reportId)
   assert.ok(!await getTask(db, 'user_b', first.taskId, now))
   assert.equal((await reissueToken(db, 'user_b', first.taskId, 1, now)).error, 'NOT_FOUND')
@@ -75,7 +82,7 @@ test('one private report per year and owner across agents, independent stable pu
   assert.throws(() => sqlite.exec('UPDATE reports SET is_public=1'))
   sqlite.exec("UPDATE reports SET status='ready', is_public=1")
   sqlite.exec("UPDATE report_tasks SET status='ready', token_hash=NULL")
-  const next = await createTask(db, owner, 'all', later)
+  const next = await createTask(db, owner, 'codex', later)
   assert.notEqual(next.taskId, first.taskId)
   assert.equal(next.reportId, first.reportId)
   assert.equal(sqlite.prepare('SELECT share_id FROM reports WHERE id=?').get(first.reportId)?.share_id, report.share_id)

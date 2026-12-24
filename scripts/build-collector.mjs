@@ -24,7 +24,7 @@ if (imports.some(entry => !modules.has(entry.path))) throw new Error('Unexpected
 const source = built.outputFiles[0].text
 const template = await readFile(new URL('scripts/collector/skill-template.md', root), 'utf8')
 const sha256 = value => createHash('sha256').update(value).digest('hex')
-const skillVersion = '2.0.0'
+const skillVersion = '2.1.0'
 // Nest the canonical reference in the Skill without maintaining a second copy.
 const spec = await readFile(new URL('public/collector/spec.md', root), 'utf8')
 const embeddedSpec = spec.trimEnd().replace(/^#/gm, '##')

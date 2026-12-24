@@ -11,7 +11,7 @@ import { collection, createLetterTask } from './home/letters/owner.ts'
 import { uploadLetter } from './home/letters/upload.ts'
 import { taskEndpoint } from './home/server/services/endpoint.ts'
 import { getReportBody } from './home/server/services/report-body.ts'
-import { reportHistory, reportOverview } from './home/server/services/report-access.ts'
+import { reportHistory, reportOverviews } from './home/server/services/report-access.ts'
 import { cancelTask, createTask, getTask, reissueToken } from './home/server/services/report-tasks.ts'
 import { synthetic } from './home/synthetic.ts'
 import { sample } from './home/synthetic-letters.ts'
@@ -23,11 +23,13 @@ async function setup(t: TestContext) {
   const owner = 'library-owner'
   const db = f.env.WRAPPED_DB
   const orm = drizzle(db)
-  const create = (agent: 'all' | 'codex' = 'codex', now?: Date) => createTask(orm, owner, agent, now)
-  const summary = () => reportOverview(db, owner)
+  const create = (agent: 'all' | 'claude' | 'codex' = 'codex', now?: Date) => createTask(orm, owner, agent, now)
+  const summary = async (agent: 'legacy' | 'codex' | 'claude' = 'codex') =>
+    (await reportOverviews(db, owner)).find(r => r.agent === agent) ?? null
   const changes = () => f.sql.prepare('SELECT total_changes() AS n').get()!.n
   async function save(task: Awaited<ReturnType<typeof create>>, days: number) {
-    const report = synthetic(task.agent === 'all' ? 5 : 1, 2, false, days)
+    const sources = task.agent === 'claude' ? ['claude_messages' as const] : task.agent === 'all' ? 5 : 1
+    const report = synthetic(sources, 2, false, days)
     const response = await upload(new Request('https://example.org/', {
       method: 'POST', body: JSON.stringify(report),
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + task.submissionToken },
@@ -60,10 +62,12 @@ test('overview follows the server pointer through late uploads, failure and rege
   assert.equal(first.current, null)
   assert.equal(first.tasks[0]?.taskId, older.taskId)
   assert.equal(first.path, '/r/' + first.shareId)
-  const newer = await create('all')
-  const again = await create('all')
+  const newer = await create('claude')
+  const again = await create('claude')
   assert.equal(again.taskId, newer.taskId)
-  assert.equal((await summary())!.tasks.length, 2)
+  assert.notEqual(newer.reportId, older.reportId)
+  assert.notEqual((await summary('claude'))!.shareId, first.shareId)
+  assert.deepEqual((await summary())!.tasks.map(t => t.taskId), [older.taskId])
   const early = await save(newer, 3)
   const late = await save(older, 4)
   assert.equal((await reportHistory(db, owner, first.reportId))!.versions.length, 0)
@@ -71,24 +75,26 @@ test('overview follows the server pointer through late uploads, failure and rege
   assert.equal((await summary())!.tasks[0]?.status, 'queued')
   await late.deliver()
   const published = (await summary())!
-  assert.deepEqual(published.current, { taskId: newer.taskId, version: 1 })
+  assert.deepEqual(published.current, { taskId: older.taskId, version: 2, reportVersion: 1 })
+  assert.deepEqual((await summary('claude'))!.current, { taskId: newer.taskId, version: 1, reportVersion: 1 })
   const history = (await reportHistory(db, owner, first.reportId))!
-  assert.deepEqual(history.versions.map(v => [v.version, v.agent, v.isCurrent]), [[2, 'codex', false], [1, 'all', true]])
+  assert.deepEqual(history.versions.map(v => [v.version, v.agent, v.isCurrent]), [[2, 'codex', true]])
   assert.equal(history.versions[0]?.totalTokens, late.report.summary.tokens.totalTokens)
   const retry = await create()
   const failed = await save(retry, 5)
-  assert.equal((await summary())!.current!.version, 1)
+  assert.equal((await summary())!.current!.version, 2)
   sql.prepare("UPDATE report_tasks SET status='failed' WHERE id=?").run(retry.taskId)
   const pending = (await summary())!
   assert.equal(pending.tasks[0]?.status, 'failed')
-  assert.equal(pending.current!.version, 1)
-  assert.equal((await reportHistory(db, owner, first.reportId))!.versions.length, 2)
+  assert.equal(pending.current!.version, 2)
+  assert.equal((await reportHistory(db, owner, first.reportId))!.versions.length, 1)
   const last = await create()
   await (await save(last, 6)).deliver()
   await failed.deliver()
   const final = (await summary())!
   assert.equal(final.current!.taskId, last.taskId)
   assert.equal(final.current!.version, 4)
+  assert.equal(final.current!.reportVersion, 3)
   for (const state of [published, pending, final]) {
     assert.equal(state.reportId, first.reportId)
     assert.equal(state.shareId, first.shareId)
@@ -105,7 +111,7 @@ test('saved statistics and private letters stay bound to one owner, report, vers
   await v1.deliver()
   const path = (await summary())!.path
   await writeLetter(id, 1, '愿下一年有更多灵感。')
-  const second = await create('all')
+  const second = await create()
   const v2 = await save(second, 8)
   await v2.deliver()
   assert.equal((await collection(db, owner, id))!.received, 0)
@@ -126,7 +132,7 @@ test('saved statistics and private letters stay bound to one owner, report, vers
   assert.equal(await getReportBody(db, 'other', id, 1, first.taskId, true), null)
   assert.equal(await getReportBody(db, owner, id, 1, second.taskId, true), null)
   assert.equal(await reportHistory(db, 'other', id), null)
-  assert.equal(await reportOverview(db, 'other'), null)
+  assert.deepEqual(await reportOverviews(db, 'other'), [])
   const history = (await reportHistory(db, owner, id))!
   assert.deepEqual(history.versions.map(v => v.received), [1, 1])
   assert.equal((await summary())!.path, path)
@@ -151,13 +157,14 @@ test('keyset pages are bounded and new submissions cannot shift the next cursor'
 test('expired credentials remain explicitly renewable and cancellation retires only the selected attempt', async (t) => {
   const { create, summary, orm, owner } = await setup(t)
   const old = await create('codex', new Date(Date.now() - 31 * 60000))
-  const pending = await create('all')
+  const pending = await create('claude')
   assert.equal((await summary())!.tasks.find(item => item.agent === 'codex')?.status, 'expired')
   const renewed = await reissueToken(orm, owner, old.taskId, 1)
   assert.equal(renewed.tokenVersion, 2)
   assert.equal((await cancelTask(orm, owner, old.taskId, 1)).error, 'TASK_CONFLICT')
   assert.ok((await cancelTask(orm, owner, old.taskId, 2)).cancelled)
-  assert.deepEqual((await summary())!.tasks.map(item => item.taskId), [pending.taskId])
+  assert.deepEqual((await summary())!.tasks, [])
+  assert.deepEqual((await summary('claude'))!.tasks.map(item => item.taskId), [pending.taskId])
   assert.equal((await getTask(orm, owner, pending.taskId))!.tokenVersion, 1)
 })
 
@@ -215,6 +222,10 @@ test('owner endpoints require session authentication, valid cursors and private 
   await read('letters', 'other', 404)
   await read('letters', f.owner, 200)
   assert.equal(f.changes(), before)
+  await f.create('claude')
+  await read('overview', f.owner, 409)
+  inputs.set('x-report-view', 'list')
+  assert.deepEqual(await read('overview', f.owner, 200), await reportOverviews(f.db, f.owner))
 })
 
 test('dialog loads on demand, pages by cursor and discards stale reads across sessions', async (t) => {
@@ -231,7 +242,7 @@ test('dialog loads on demand, pages by cursor and discards stale reads across se
     calls.push(init.method + ' ' + url)
     const cursor = new Headers(init.headers).get('X-Before-Version')
     const data = url === '/api/reports/overview'
-      ? await reportOverview(f.db, session.value!)
+      ? await reportOverviews(f.db, session.value!)
       : await reportHistory(f.db, session.value!, task.reportId, cursor ? Number(cursor) : undefined)
     if (hold) await pending.promise
     return Response.json({ success: true, data })
@@ -243,33 +254,33 @@ test('dialog loads on demand, pages by cursor and discards stale reads across se
   open.value = true
   await flush()
   assert.equal(ui.state.value, 'ready')
-  assert.equal(ui.overview.value, null)
+  assert.deepEqual(ui.reports.value, [])
   session.value = f.owner
   assert.equal(open.value, false)
   await (await f.save(task, 4)).deliver()
   open.value = true
   await flush()
-  const current = ui.overview.value!.current!
+  const current = ui.reports.value[0]!.current!
   assert.equal(privateReportPath(current), '/report/2026?task=' + task.taskId + '&version=1')
   assert.equal(ui.history.value, undefined)
-  await ui.load(true)
+  await ui.load(task.reportId)
   assert.equal(ui.history.value!.versions[0]?.version, 1)
   // The fixture has four active days in a complete, year-long collection window.
   assert.equal(ui.history.value!.versions[0]?.coverageLabel, 'Complete')
-  await ui.load(true, 1)
+  await ui.load(task.reportId, 1)
   assert.equal(ui.history.value!.versions.length, 0)
   hold = true
   const loading = ui.load()
   session.value = null
   assert.equal(ui.history.value, undefined)
-  assert.equal(ui.overview.value, null)
+  assert.deepEqual(ui.reports.value, [])
   session.value = 'other'
   hold = false
   open.value = true
   pending.resolve(undefined)
   await loading
   await flush()
-  assert.equal(ui.overview.value, null)
+  assert.deepEqual(ui.reports.value, [])
   assert.equal(ui.state.value, 'ready')
   assert.equal(calls.length, 6)
   assert.ok(calls.every(call => call.startsWith('GET /api/reports/')))
@@ -362,4 +373,39 @@ test('a new current report cannot replace a running book and archived books neve
   session.value = null
   assert.equal(gate.confirmed.value, undefined)
   assert.equal(archive.confirmed.value, undefined)
+})
+
+test('another tab deleting the open version locks the reader after the owner status check', async (t) => {
+  const { deleteReport } = await import('./home/report-deletion.ts')
+  const f = await setup(t)
+  const book = await f.create()
+  await (await f.save(book, 1)).deliver()
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { BroadcastChannel, navigator: {} } })
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'window', previous)
+    else Reflect.deleteProperty(globalThis, 'window')
+  })
+  const missing = Promise.withResolvers<void>()
+  let reads = 0
+  t.mock.method(globalThis, 'fetch', async () => {
+    reads++
+    const data = await getTask(f.orm, f.owner, book.taskId)
+    if (!data) missing.resolve()
+    return Response.json({ success: !!data, data }, { status: data ? 200 : 404 })
+  })
+  const scope = effectScope()
+  const gate = scope.run(() => useEnvelopeTask(ref(book.taskId), ref(f.owner), ref(true), () => {}))!
+  const manager = new BroadcastChannel('wrapped:report-deletion')
+  t.after(() => { scope.stop(); manager.close() })
+  await flush()
+  await gate.tryOpen(() => {})
+  assert.equal(gate.confirmed.value?.reportId, book.reportId)
+  await deleteReport(f.db, f.owner, book.reportId)
+  manager.postMessage(book.reportId)
+  await missing.promise
+  await flush()
+  assert.equal(gate.confirmed.value, undefined)
+  assert.equal(gate.state.value, 'unavailable')
+  assert.equal(reads, 3)
 })

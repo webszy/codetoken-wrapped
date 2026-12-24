@@ -1,7 +1,9 @@
 <script setup lang="ts">
-useSeoMeta({ title: 'Privacy policy', robots: 'noindex' })
+import { privacyPolicy } from '~/content/legal/privacy'
+
+definePageMeta({ layout: false })
 </script>
 
 <template>
-  <MarketingArticle title="Privacy policy" status="empty" description="This policy has not been published yet." />
+  <MarketingLegalDocument :document="privacyPolicy" />
 </template>

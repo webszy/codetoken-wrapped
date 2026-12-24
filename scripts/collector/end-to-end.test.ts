@@ -12,7 +12,7 @@ import { at, detail, fixture, meta, secret, turn } from './testing.ts'
 
 // Run the exact published payload with the arguments from each homepage prompt.
 // Test history is synthetic, outside the repo, with no credentials or npm modules.
-test('homepage to embedded collector to private V1 JSON for all five choices', async (t) => {
+test('homepage to embedded collector to private V1 JSON for all four products', async (t) => {
   const { home, file, threads } = await fixture(t)
   const skill = await readFile('public/skill.md', 'utf8')
   const source = skill.match(/^\x60{3}javascript\n([\s\S]*?\n)\x60{3}$/m)![1]!
@@ -45,8 +45,8 @@ test('homepage to embedded collector to private V1 JSON for all five choices', a
   const original = await readdir(home, { recursive: true })
   const before = await Promise.all(original.filter(path => /\.(zst|jsonl|sqlite|db)$/.test(path)).map(async path =>
     ({ path, contents: await readFile(join(home, path)) })))
-  const expected: Record<RainAgent, number> = { codex: 128, claude: 25, grok: 10, antigravity: 36, all: 199 }
-  for (const agent of Object.keys(expected) as RainAgent[]) {
+  const expected: Record<Exclude<RainAgent, 'all'>, number> = { codex: 128, claude: 25, grok: 10, antigravity: 36 }
+  for (const agent of Object.keys(expected) as Exclude<RainAgent, 'all'>[]) {
     const prompt = createWrappedPrompt('https://wrapped.codetoken.cloud', agent)
     assert.ok(prompt.includes(hash))
     const args = prompt.match(/--agent [a-z-]+ --year \d{4}/)![0].split(' ')
@@ -58,8 +58,8 @@ test('homepage to embedded collector to private V1 JSON for all five choices', a
     const report = JSON.parse(p.stdout)
     assert.ok(validateReport(report).ok)
     assert.equal(report.summary.tokens.totalTokens, expected[agent], agent)
-    assert.equal(report.selection.mode, agent === 'all' ? 'auto' : 'selected')
-    assert.equal(report.coverage.agents.length, agent === 'all' ? 5 : agent === 'antigravity' ? 2 : 1)
+    assert.equal(report.selection.mode, 'selected')
+    assert.equal(report.coverage.agents.length, agent === 'antigravity' ? 2 : 1)
     assert.equal(report.activity.activeDays, 1)
   }
   assert.deepEqual(await readdir(home, { recursive: true }), original)
@@ -76,7 +76,7 @@ test('a selected source with no usable history never reports invented tokens', a
   assert.equal(JSON.parse(p.stdout).summary.tokens.totalTokens, null)
 })
 
-test('P6: the embedded All collector keeps Codex and downgrades a contradictory Grok split', async (t) => {
+test('P6: the embedded Grok collector excludes Codex and downgrades a contradictory Grok split', async (t) => {
   const { home, file } = await fixture(t)
   const skill = await readFile('public/skill.md', 'utf8')
   await file('wrapped.mjs', skill.match(/^\x60{3}javascript\n([\s\S]*?\n)\x60{3}$/m)![1]!)
@@ -87,13 +87,13 @@ test('P6: the embedded All collector keeps Codex and downgrades a contradictory 
         'grok-4': { totalTokens: 10, modelCalls: 2 }, 'grok-code-fast-1': { totalTokens: 10 },
       } } } },
   }])
-  const p = spawnSync(process.execPath, ['wrapped.mjs', '--agent', 'all', '--home', home, '--timezone', 'UTC'],
+  const p = spawnSync(process.execPath, ['wrapped.mjs', '--agent', 'grok-cli', '--home', home, '--timezone', 'UTC'],
     { cwd: home, env: {}, encoding: 'utf8', timeout: 5000 })
   assert.equal(p.status, 0, p.stderr)
   const report = JSON.parse(p.stdout)
   assert.ok(validateReport(report).ok)
-  assert.equal(report.summary.tokens.totalTokens, 140)
-  assert.equal(report.summary.modelRequests, 2)
-  assert.equal(report.models[0].tokens.totalTokens, 120)
+  assert.equal(report.summary.tokens.totalTokens, 20)
+  assert.equal(report.summary.modelRequests, 1)
+  assert.equal(report.models.length, 0)
   assert.equal(report.unattributed.models[0].tokens.totalTokens, 20)
 })

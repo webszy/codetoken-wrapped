@@ -13,6 +13,7 @@ export interface LetterDB {
 }
 
 interface Slot {
+  archived: number
   isCurrent: number
   version: number
   agent: Product | null
@@ -31,10 +32,11 @@ export async function collection(db: LetterDB, owner: string, reportId: string, 
   const source = saved ? savedReport + ' AND rt.id=?' : currentReport
   // A left join preserves ready reports with no supported products.
   const { results } = await db.prepare(`WITH current AS (
-      SELECT s.version, s.version=r.current_version AS isCurrent, json_extract(s.report_json,'$.selection.includedAgentIds') AS ids
+      SELECT r.agent, (r.agent='legacy') AS archived, s.version, s.version=r.current_version AS isCurrent, json_extract(s.report_json,'$.selection.includedAgentIds') AS ids
       ${source} AND r.id=? AND r.clerk_user_id=?
-    ), slots AS (SELECT DISTINCT ${productSql} AS product FROM current,json_each(current.ids) source)
-    SELECT c.version, c.isCurrent, a.product AS agent, t.id AS taskId, t.status, t.token_version AS tokenVersion,
+    ), slots AS (SELECT DISTINCT ${productSql} AS product FROM current,json_each(current.ids) source
+      WHERE current.agent='legacy' OR current.agent=${productSql})
+    SELECT c.archived, c.version, c.isCurrent, a.product AS agent, t.id AS taskId, t.status, t.token_version AS tokenVersion,
       t.expires_at AS expiresAt, t.message_id IS NOT NULL AS reserved,
       (t.status IN ('queued','processing') AND (t.recovery_message_id=t.message_id
         OR t.updated_at<=unixepoch()-${recoverySeconds})) AS stale, l.language, l.retrospective, l.outlook
@@ -51,13 +53,13 @@ export async function collection(db: LetterDB, owner: string, reportId: string, 
     const status = row.status ?? 'awaiting_letter'
     return [{
       agent, status, taskId, tokenVersion,
-      canReplace: !!taskId && (status === 'awaiting_letter' || status === 'failed' || !!row.stale),
-      recoverable: status === 'failed' || !!row.stale || (status === 'awaiting_letter' && !!row.reserved),
+      canReplace: !row.archived && !!taskId && (status === 'awaiting_letter' || status === 'failed' || !!row.stale),
+      recoverable: !row.archived && (status === 'failed' || !!row.stale || (status === 'awaiting_letter' && !!row.reserved)),
       expiresAt: expiresAt && status === 'awaiting_letter' ? new Date(expiresAt * 1000).toISOString() : null,
       letter: status === 'received' ? { language, retrospective, outlook } : null,
     }]
   })
-  return { reportId, year: 2026, version: results[0].version, expected: slots.length,
+  return { reportId, readOnly: !!results[0].archived, year: 2026, version: results[0].version, expected: slots.length,
     ...(saved && { isCurrent: !!results[0].isCurrent }),
     received: slots.filter(slot => slot.status === 'received').length, slots }
 }
@@ -65,6 +67,7 @@ export async function collection(db: LetterDB, owner: string, reportId: string, 
 export async function createLetterTask(db: LetterDB, owner: string, reportId: string, version: number, agent: Product) {
   const current = await collection(db, owner, reportId)
   if (!current) return { error: 'NOT_FOUND' } as const
+  if (current.readOnly) return { error: 'LEGACY_READ_ONLY' } as const
   if (current.version !== version) return { error: 'VERSION_CONFLICT' } as const
   const slot = current.slots.find(s => s.agent === agent)
   if (!slot) return { error: 'AGENT_NOT_INCLUDED' } as const
@@ -74,10 +77,10 @@ export async function createLetterTask(db: LetterDB, owner: string, reportId: st
   const row = await db.prepare(`INSERT INTO letter_tasks
     (id,report_id,clerk_user_id,year,version,agent,token_hash,expires_at,created_at,updated_at)
     SELECT ?,r.id,r.clerk_user_id,r.year,r.current_version,?,?,?,unixepoch(),unixepoch()
-    ${currentReport} AND r.id=? AND r.clerk_user_id=? AND r.current_version=?
-    AND EXISTS (SELECT 1 FROM json_each(s.report_json,'$.selection.includedAgentIds') source WHERE ${productSql}=?)
+    ${currentReport} AND r.id=? AND r.clerk_user_id=? AND r.current_version=? AND r.agent<>'legacy'
+    AND r.agent=? AND EXISTS (SELECT 1 FROM json_each(s.report_json,'$.selection.includedAgentIds') source WHERE ${productSql}=?)
     ON CONFLICT(report_id,version,agent) DO NOTHING RETURNING id`)
-    .bind(id, agent, credential.hash, credential.expiresAt, reportId, owner, version, agent).first<{ id: string }>()
+    .bind(id, agent, credential.hash, credential.expiresAt, reportId, owner, version, agent, agent).first<{ id: string }>()
   if (!row) {
     const latest = await collection(db, owner, reportId)
     const existing = latest?.slots.find(s => s.agent === agent)
@@ -94,7 +97,8 @@ export async function renewLetterTask(
   db: LetterDB, owner: string, id: string, tokenVersion: number, mode: 'renew' | 'replace' = 'renew',
 ) {
   const scope = await db.prepare(`SELECT id, clerk_user_id AS clerkUserId, report_id AS reportId, year, version, agent,
-    coalesce(message_id,'') AS previous, status FROM letter_tasks WHERE id=? AND clerk_user_id=? AND ${activeSlot}`)
+    coalesce(message_id,'') AS previous, status FROM letter_tasks WHERE id=? AND clerk_user_id=? AND ${activeSlot}
+      AND EXISTS (SELECT 1 FROM reports WHERE id=letter_tasks.report_id AND agent<>'legacy')`)
     .bind(id, owner).first<Scope & { previous: string, status: Status }>()
   if (!scope) return { error: 'NOT_FOUND' } as const
   const credential = await issueLetter({ ...scope, tokenVersion: tokenVersion + 1 })

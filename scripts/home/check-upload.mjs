@@ -22,22 +22,25 @@ const failed = mode === '--production-failure'
 const id = crypto.randomUUID()
 const owner = 'synthetic-063-' + id
 const reportId = crypto.randomUUID()
-const scope = { id, clerkUserId: owner, year: 2026, agent: 'all' }
+const scope = { id, clerkUserId: owner, year: 2026, agent: 'claude' }
 const { token, tokenHash } = await issue(scope, new Date())
+const expiredReportId = crypto.randomUUID()
 const expired = { ...scope, id: crypto.randomUUID(), agent: 'codex' }
 const old = await issue(expired, new Date(Date.now() - 3600000))
-const report = synthetic(5, 12, true)
+const report = synthetic(['claude_messages'], 12, true)
 const json = JSON.stringify(report)
 const receipt = { taskId: id, messageId: crypto.randomUUID(), submittedAt: Math.floor(Date.now() / 1000), digest: await sha256(json) }
-const base = `INSERT INTO reports(id,clerk_user_id,year,share_id,created_at,updated_at)
-  VALUES ('${reportId}','${owner}',2026,'${crypto.randomUUID()}',unixepoch(),unixepoch());
+const base = `INSERT INTO reports(id,clerk_user_id,year,agent,share_id,created_at,updated_at)
+  VALUES ('${reportId}','${owner}',2026,'claude','${crypto.randomUUID()}',unixepoch(),unixepoch());
   INSERT INTO report_tasks(id,report_id,clerk_user_id,year,agent,status,token_hash,expires_at,created_at,updated_at)
-  VALUES ('${id}','${reportId}','${owner}',2026,'all',${failed ? "'queued',NULL" : "'awaiting_upload','" + tokenHash + "'"},unixepoch()+1800,unixepoch(),unixepoch());`
+  VALUES ('${id}','${reportId}','${owner}',2026,'claude',${failed ? "'queued',NULL" : "'awaiting_upload','" + tokenHash + "'"},unixepoch()+1800,unixepoch(),unixepoch());`
 const fixture = failed
   ? `INSERT INTO report_submissions(task_id,message_id,digest,receipt_hash,submitted_at,dispatch_until)
      VALUES ('${id}','${receipt.messageId}','${receipt.digest}','${tokenHash}',${receipt.submittedAt},0)`
-  : `INSERT INTO report_tasks(id,report_id,clerk_user_id,year,agent,token_hash,expires_at,created_at,updated_at)
-     VALUES ('${expired.id}','${reportId}','${owner}',2026,'codex','${old.tokenHash}',unixepoch()-1,unixepoch()-1801,unixepoch())`
+  : `INSERT INTO reports(id,clerk_user_id,year,agent,share_id,created_at,updated_at)
+     VALUES ('${expiredReportId}','${owner}',2026,'codex','${crypto.randomUUID()}',unixepoch(),unixepoch());
+     INSERT INTO report_tasks(id,report_id,clerk_user_id,year,agent,token_hash,expires_at,created_at,updated_at)
+     VALUES ('${expired.id}','${expiredReportId}','${owner}',2026,'codex','${old.tokenHash}',unixepoch()-1,unixepoch()-1801,unixepoch())`
 console.log('Private synthetic task', id)
 remote(base + fixture)
 
@@ -55,7 +58,7 @@ async function submit(body, expected, credential = token, taskId = id) {
 
 if (failed) {
   // One valid V1 document deliberately mismatched to its synthetic receipt.
-  await sendSyntheticFailure(receipt, synthetic(5, 5))
+  await sendSyntheticFailure(receipt, synthetic(['claude_messages'], 5))
   console.log('Dispatched digest mismatch for DLQ validation')
 }
 else {
@@ -68,7 +71,7 @@ else {
   await submit(JSON.stringify(synthetic()), 422)
   await submit(json, 202)
   await submit(json, 202)
-  await submit(JSON.stringify(synthetic(5, 5)), 409)
+  await submit(JSON.stringify(synthetic(['claude_messages'], 5)), 409)
 }
 for (let i = 0; i < 12; i++) {
   await wait(failed ? 13000 : 2500)

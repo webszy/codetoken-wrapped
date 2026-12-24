@@ -135,7 +135,7 @@ export function useReportLetters(owner: Owner, report: Report, collecting: Reado
         return false
       }
       const next = readLetters(result.data, key, report)
-      if (result.data.isCurrent === false) archived.value = true
+      if (result.data.isCurrent === false || result.data.readOnly === true) archived.value = true
       latest.value = next
       error.value = ''
       repeat = !readOnly.value && next.pending

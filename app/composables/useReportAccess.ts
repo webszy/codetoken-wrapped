@@ -1,5 +1,6 @@
 import { onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
 import { isTaskId, letterProducts } from '../constants/letter-prompt.ts'
+import { isProduct, type Product } from '../../shared/wrapped/products.ts'
 import { reportYear } from '../constants/prompt.ts'
 import { rainAgents, type RainAgent } from '../constants/rain-content.ts'
 
@@ -11,6 +12,7 @@ export const taskLabels = {
   failed: 'Failed',
 }
 interface Saved {
+  reportVersion: number
   version: number
   taskId: string
 }
@@ -19,7 +21,11 @@ export interface Attempt {
   agent: RainAgent
   status: keyof typeof taskLabels
 }
-interface Overview {
+export interface Overview {
+  agent: Product | 'legacy'
+  deleting: boolean
+  activeDays: number | null
+  totalTokens: number | null
   year: number
   reportId: string
   current: Saved | null
@@ -57,7 +63,7 @@ function validVersion(item: Version) {
     || !Number.isFinite(Date.parse(item.generatedAt)) || !Number.isFinite(Date.parse(item.endAt))
     || !item.timeZone || !Number.isInteger(item.received) || item.received < 0 || item.received > letterProducts.length
     || (item.totalTokens !== null && (!Number.isSafeInteger(item.totalTokens) || item.totalTokens < 0))) return false
-  return true
+  return positive(item.reportVersion)
 }
 
 function coverageLabel(item: Version) {
@@ -69,69 +75,117 @@ function coverageLabel(item: Version) {
 // Only the dialog's open flag is shared. Private records are discarded on
 // close or identity change, including any responses still in flight.
 export function useReportAccess(owner: Ref<string | null | undefined>, open: Ref<boolean>) {
-  const overview = shallowRef<Overview | null>(null)
+  const reports = shallowRef<Overview[]>([])
+  const selected = ref<string>()
+  const removing = ref<string>()
+  let retry: ReturnType<typeof setTimeout> | undefined
   const history = shallowRef<{ versions: (Version & { coverageLabel: string })[], next: number | null }>()
   const state = ref<'loading' | 'error' | 'ready'>('loading')
   const listing = ref(false)
   let active: AbortController | undefined
 
   function clear() {
+    clearTimeout(retry)
+    removing.value = undefined
     active?.abort()
     active = undefined
-    overview.value = null
+    reports.value = []
+    selected.value = undefined
     history.value = undefined
     listing.value = false
     state.value = 'loading'
   }
 
-  async function load(versions = false, before?: number) {
+  async function load(id?: string, before?: number) {
     if (!owner.value || !open.value || active) return
-    const id = overview.value?.reportId
-    if (versions && !id) return
+    const target = reports.value.find(r => r.reportId === id)
+    if (id && (!target || target.deleting)) return
+    selected.value = id
     const controller = new AbortController()
     active = controller
     state.value = 'loading'
-    listing.value = versions
+    listing.value = !!id
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12000)])
     try {
-      const path = versions ? id + '/versions' : 'overview'
+      const path = id ? id + '/versions' : 'overview'
       const response = await fetch('/api/reports/' + path, {
         method: 'GET', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal,
-        headers: before ? { 'X-Before-Version': String(before) } : {},
+        headers: before ? { 'X-Before-Version': String(before) } : { 'X-Report-View': 'list' },
       })
       if (response.status !== 200) throw new Error()
       const result = await response.json()
       signal.throwIfAborted()
       if (result?.success !== true) throw new Error()
-      if (versions) {
+      if (id) {
         const page: History = result.data
         if (page.reportId !== id || page.year !== reportYear || !Array.isArray(page.versions)
           || page.versions.length > 10 || (page.next !== null && !positive(page.next))
-          || !page.versions.every(validVersion)) throw new Error()
+          || !page.versions.every(item => validVersion(item) && (target?.agent === 'legacy'
+            || target?.agent === item.agent))) throw new Error()
         history.value = {
           next: page.next,
           versions: page.versions.map(item => ({ ...item, coverageLabel: coverageLabel(item) })),
         }
       }
       else {
-        const report: Overview | null = result.data
-        if (report !== null && (report.year !== reportYear || !isTaskId(report.reportId)
-          || (report.current !== null && !validSaved(report.current))
-          || !Array.isArray(report.tasks) || !report.tasks.every(t => isTaskId(t.taskId)
-            && rainAgents.includes(t.agent) && Object.hasOwn(taskLabels, t.status)))) throw new Error()
-        overview.value = report
+        const list: Overview[] = result.data
+        if (!Array.isArray(list) || list.length > 5 || new Set(list.map(r => r.agent)).size !== list.length
+          || list.some(r => !isTaskId(r.reportId) || r.year !== reportYear || (!isProduct(r.agent) && r.agent !== 'legacy')
+            || typeof r.deleting !== 'boolean' || (r.current !== null && !validSaved(r.current))
+            || !Array.isArray(r.tasks) || !r.tasks.every(t => isTaskId(t.taskId)
+              && rainAgents.includes(t.agent) && Object.hasOwn(taskLabels, t.status)))) throw new Error()
+        reports.value = list
         history.value = undefined
       }
       state.value = 'ready'
     }
     catch {
       if (controller.signal.aborted) return
-      overview.value = null
+      reports.value = []
       history.value = undefined
       state.value = 'error'
     }
     finally {
       if (active === controller) active = undefined
+    }
+  }
+
+  async function remove(id: string) {
+    if (!owner.value || !open.value || active || removing.value || !reports.value.some(row => row.reportId === id)) return
+    clearTimeout(retry)
+    removing.value = id
+    const controller = new AbortController()
+    active = controller
+    let pending = false
+    try {
+      const response = await fetch('/api/reports/' + id, { method: 'DELETE', credentials: 'same-origin',
+        cache: 'no-store', redirect: 'error', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm: true }), signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]) })
+      if (response.status !== 404) {
+        const result = await response.json()
+        if (result.success !== true || result.data.reportId !== id
+          || !(response.status === 200 && result.data.status === 'deleted' || response.status === 202 && result.data.status === 'deleting')) throw new Error()
+        pending = response.status === 202
+      }
+      controller.signal.throwIfAborted()
+      if (typeof window !== 'undefined' && window.BroadcastChannel) {
+        const channel = new BroadcastChannel('wrapped:report-deletion')
+        channel.postMessage(id)
+        channel.close()
+      }
+      reports.value = pending
+        ? reports.value.map(r => r.reportId === id ? { ...r, deleting: true, current: null, tasks: [] } : r)
+        : reports.value.filter(r => r.reportId !== id)
+      if (pending) retry = setTimeout(() => void remove(id), 8000)
+    }
+    catch {
+      if (!controller.signal.aborted) state.value = 'error'
+    }
+    finally {
+      if (controller === active) {
+        active = undefined
+        removing.value = undefined
+      }
     }
   }
 
@@ -144,5 +198,5 @@ export function useReportAccess(owner: Ref<string | null | undefined>, open: Ref
     if (value) void load()
   }, { immediate: true, flush: 'sync' })
   onScopeDispose(clear)
-  return { overview, listing, history, state, load }
+  return { reports, selected, listing, history, state, load, remove, removing }
 }

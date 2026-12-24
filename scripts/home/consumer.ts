@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { processLetter, failLetter } from './letters/consumer.ts'
 import { deadQueue } from './recovery.ts'
 import { utf8Bytes } from '../../shared/wrapped/size.ts'
-import { markQueued, messageByteLimit, normalize } from './submission.ts'
+import { matchesReceipt, markQueued, messageByteLimit, normalize } from './submission.ts'
 import type { Receipt, Task } from './submission.ts'
 
 const receiptFields = {
@@ -15,15 +15,27 @@ const envelope = z.union([
   z.strictObject({ ...receiptFields, type: z.literal('letter_submission'), letter: z.unknown() }),
 ])
 
-type Saved = Pick<Task, 'agent' | 'year' | 'status'> & { version: number, reportId: string }
+type Saved = Pick<Task, 'agent' | 'year' | 'status'> & { version: number, reportId: string, deleting: number }
 
 async function processOne(db: D1Database, msg: Receipt & { report: unknown }) {
   const { taskId, messageId, digest, submittedAt } = msg
-  const saved = await db.prepare(`SELECT t.status, t.year, t.agent, t.report_id AS reportId, s.version
-    FROM report_tasks t JOIN report_submissions s ON s.task_id=t.id
+  const saved = await db.prepare(`SELECT r.deleting, t.status, t.year, t.agent, t.report_id AS reportId, s.version
+    FROM report_tasks t JOIN reports r ON r.id=t.report_id
+      AND (r.agent=t.agent OR r.agent='legacy' AND (r.legacy_archived=1 OR t.agent='all'))
+    JOIN report_submissions s ON s.task_id=t.id AND s.report_id=t.report_id
     WHERE t.id=? AND s.message_id=? AND s.digest=? AND s.submitted_at=?`)
     .bind(taskId, messageId, digest, submittedAt).first<Saved>()
-  if (!saved) throw new Error('UNKNOWN_MESSAGE')
+  if (!saved) {
+    const live = await db.prepare('SELECT id FROM report_tasks WHERE id=?').bind(taskId).first()
+    if (!live) return
+    throw new Error('UNKNOWN_MESSAGE')
+  }
+  if (saved.deleting) return
+  // A committed historical receipt can be acknowledged without reevaluating its old scope.
+  if (saved.status === 'ready' || saved.status === 'expired') {
+    if (!await matchesReceipt(msg.report, digest)) throw new Error('INVALID_MESSAGE')
+    return
+  }
   const result = await normalize(msg.report, saved)
   if (result.error === 'NO_USABLE_DATA' && result.digest === digest) {
     // A pre-upgrade diagnostic may already be in flight. Preserve the current report.
@@ -31,7 +43,6 @@ async function processOne(db: D1Database, msg: Receipt & { report: unknown }) {
     return
   }
   if (result.error || result.digest !== digest) throw new Error('INVALID_MESSAGE')
-  if (saved.status === 'ready' || saved.status === 'expired') return
   if (saved.status === 'failed') throw new Error('CLOSED_TASK')
 
   // Receiving the message proves admission even if the producer lost its response.
@@ -52,15 +63,15 @@ async function processOne(db: D1Database, msg: Receipt & { report: unknown }) {
       WHERE id=? AND EXISTS (
         SELECT 1 FROM report_intents incoming
         JOIN report_submissions s ON s.task_id=incoming.task_id
-        WHERE incoming.task_id=? AND s.version=? AND s.report_json IS NOT NULL
+        WHERE s.report_id=reports.id AND incoming.task_id=? AND s.version=? AND s.report_json IS NOT NULL
         AND (reports.current_version IS NULL OR incoming.sequence > (
           SELECT prior.sequence FROM report_intents prior JOIN report_submissions existing
-            ON existing.task_id=prior.task_id WHERE existing.version=reports.current_version)))`)
+            ON existing.task_id=prior.task_id WHERE existing.report_id=reports.id AND existing.version=reports.current_version)))`)
       .bind(version, reportId, taskId, version),
     db.prepare(`UPDATE report_tasks SET status='ready', recovery_message_id=NULL, updated_at=unixepoch()
       WHERE id=? AND status='processing'
       AND EXISTS (SELECT 1 FROM report_submissions WHERE version=? AND report_json IS NOT NULL)
-      AND EXISTS (SELECT 1 FROM reports r JOIN report_submissions current ON current.version=r.current_version
+      AND EXISTS (SELECT 1 FROM reports r JOIN report_submissions current ON current.version=r.current_version AND current.report_id=r.id
         JOIN report_intents chosen ON chosen.task_id=current.task_id
         WHERE r.id=? AND chosen.sequence >= (SELECT sequence FROM report_intents WHERE task_id=?))`)
       .bind(taskId, version, reportId, taskId),
@@ -72,7 +83,7 @@ async function processOne(db: D1Database, msg: Receipt & { report: unknown }) {
 
 async function markFailed(db: D1Database, msg: Receipt) {
   await db.prepare(`UPDATE report_tasks SET status='failed', token_hash=NULL, recovery_message_id=NULL, updated_at=unixepoch()
-    WHERE id=? AND status IN ('awaiting_upload','queued','processing')
+    WHERE EXISTS (SELECT 1 FROM reports WHERE id=report_tasks.report_id AND deleting=0) AND id=? AND status IN ('awaiting_upload','queued','processing')
     AND EXISTS (SELECT 1 FROM report_submissions WHERE task_id=report_tasks.id
       AND message_id=? AND digest=? AND submitted_at=? AND report_json IS NULL)`)
     .bind(msg.taskId, msg.messageId, msg.digest, msg.submittedAt).run()

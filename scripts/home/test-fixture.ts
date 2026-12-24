@@ -1,15 +1,16 @@
 import { readFileSync } from 'node:fs'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
+import type { Product } from '../../shared/wrapped/products.ts'
 import type { TestContext } from 'node:test'
 import { consume } from './consumer.ts'
 import { issue } from './credential.ts'
 import { upload } from './upload.ts'
 
-export async function fixture(t: TestContext, legacy = false) {
+export async function fixture(t: TestContext, migration = 5, initial: Product | 'all' = 'codex') {
   const sql = new DatabaseSync(':memory:')
   t.after(() => sql.close())
-  for (const name of ['0000_report_tasks', '0001_report_upload', '0002_report_letters', '0003_reliability']) {
-    if (legacy && name === '0003_reliability') break
+  for (const name of ['0000_report_tasks', '0001_report_upload', '0002_report_letters', '0003_reliability', '0004_single_agent_reports', '0005_report_deletion']) {
+    if (Number(name.slice(0, 4)) > migration) break
     sql.exec(readFileSync('scripts/home/drizzle/' + name + '.sql', 'utf8'))
   }
   const database = {
@@ -46,8 +47,11 @@ export async function fixture(t: TestContext, legacy = false) {
   }
   const env = { WRAPPED_DB: database, REPORT_QUEUE: queue, UPLOAD_IP: limiter,
     UPLOAD_TASK: limiter, UPLOAD_ADMISSION: limiter } as unknown as Parameters<typeof upload>[1]
-  sql.exec("INSERT INTO reports(id, clerk_user_id, year, share_id, created_at, updated_at) VALUES ('annual','owner',2026,'share',0,0)")
-  async function task(agent: 'codex' | 'all') {
+  const productColumn = migration >= 4 ? 'agent,' : ''
+  const productValue = migration >= 4 ? '?, ' : ''
+  sql.prepare(`INSERT INTO reports(${productColumn}id,clerk_user_id,year,share_id,created_at,updated_at)
+    VALUES (${productValue}'annual','owner',2026,'share',0,0)`).run(...(migration >= 4 ? [initial === 'all' ? 'legacy' : initial] : []))
+  async function task(agent: Product | 'all') {
     const id = crypto.randomUUID()
     const { token, tokenHash } = await issue({ id, agent, year: 2026, clerkUserId: 'owner' }, new Date())
     sql.prepare(`INSERT INTO report_tasks(id,report_id,clerk_user_id,year,agent,token_hash,expires_at,created_at,updated_at)
@@ -68,5 +72,5 @@ export async function fixture(t: TestContext, legacy = false) {
     await consume(batch as unknown as Parameters<typeof consume>[0], env)
     return events
   }
-  return { sql, env, queue, limiter, messages, task, deliver, ...await task('codex') }
+  return { sql, env, queue, limiter, messages, task, deliver, ...await task(initial) }
 }
