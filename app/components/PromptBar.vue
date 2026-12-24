@@ -9,6 +9,7 @@ import { promptPrivacy } from '~/constants/prompt-privacy'
 
 const props = defineProps<{ prompt: string }>()
 const skillSource = wrappedOrigin + skillPath
+const resourceButtonClass = 'source-button justify-center rounded-full text-neutral-200 hover:bg-neutral-50/10 hover:text-neutral-50 focus-visible:outline-secondary-200'
 const agent = defineModel<Product>('agent')
 const development = import.meta.dev
 const owner = useState<string | null | undefined>('wrapped-prompt-owner')
@@ -285,7 +286,7 @@ onBeforeUnmount(() => {
         color="neutral"
         variant="ghost"
         icon="i-lucide-file-code-2"
-        class="source-button justify-center rounded-full text-neutral-200 hover:bg-neutral-50/10 hover:text-neutral-50 focus-visible:outline-secondary-200"
+        :class="resourceButtonClass"
       >
         View Skill Source
       </UButton>
@@ -454,6 +455,18 @@ onBeforeUnmount(() => {
           </UButton>
         </template>
       </UModal>
+      <UButton
+        to="/privacy"
+        target="_blank"
+        rel="noopener noreferrer"
+        no-prefetch
+        color="neutral"
+        variant="ghost"
+        icon="i-lucide-shield-check"
+        :class="resourceButtonClass"
+      >
+        Privacy Policy<span class="sr-only"> (opens in a new tab)</span>
+      </UButton>
     </div>
     <UModal
       v-if="owner" v-model:open="reportsOpen" scrollable
@@ -899,15 +912,28 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (max-width: 359px) {
+@media (max-width: 540px) {
+  .prompt-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: .25rem;
+  }
+
   .source-button,
   .copy-button {
     font-size: .8125rem;
     padding-inline: .375rem;
   }
 
+  .source-button {
+    flex-direction: column;
+    gap: .125rem;
+    text-align: center;
+  }
+
   .copy-button {
-    width: 8rem;
+    width: auto;
+    padding-inline: .75rem;
   }
 }
 
