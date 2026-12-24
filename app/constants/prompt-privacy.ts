@@ -1,6 +1,6 @@
 const uploadNotices = {
   local: [
-    'This preview generates a local file. CodeToken receives no report submission.',
+    'Collect Only saves a private JSON file on your device. CodeToken receives no report submission.',
   ],
   submission: [
     'CodeToken receives only your aggregated coding statistics and the AI letter you explicitly approve, if you choose to submit one.',
@@ -18,5 +18,27 @@ export const promptPrivacy = {
     { icon: 'i-lucide-file-code-2', label: 'Your source code and files' },
     { icon: 'i-lucide-key-round', label: 'Your sign-in credentials and raw activity logs' },
   ],
+  consentItems: (workflow: 'collect' | 'upload' | 'full') => [
+    {
+      icon: 'i-lucide-laptop',
+      title: 'Processed locally',
+      description: workflow === 'upload'
+        ? 'Your agent checks the saved JSON without reading your coding history again.'
+        : 'Your coding history is analyzed on your device.',
+    },
+    {
+      icon: 'i-lucide-lock',
+      title: 'Private by default',
+      description: "Raw conversations, source files and credentials aren't submitted to CodeToken.",
+    },
+    {
+      icon: 'i-lucide-chart-column',
+      title: "You're in control",
+      description: workflow === 'collect'
+        ? 'No report data is submitted to CodeToken.'
+        : 'Only the summary statistics and optional AI messages you approve are submitted.',
+    },
+  ],
+  localNotice: [...uploadNotices.local, agentProcessing],
   uploadNotice: import.meta.dev ? [...uploadNotices.local, agentProcessing] : [...uploadNotices.submission, agentProcessing],
 }

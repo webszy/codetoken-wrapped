@@ -17,7 +17,7 @@ export function reportProfile(user?: {
 
 // Tab-local, lifetime of this unlocked task only. Neither the payload nor the
 // view model enters Nuxt's SSR payload, a global cache or browser storage.
-export function usePersonalReport(key: Readonly<Ref<ReportKey | undefined>>, recheck: () => void) {
+export function usePersonalReport(key: Readonly<Ref<ReportKey | undefined>>, recheck: (status?: number) => void) {
   const report = shallowRef<LetterData>()
   const failed = ref(false)
   let active: AbortController | undefined
@@ -36,7 +36,7 @@ export function usePersonalReport(key: Readonly<Ref<ReportKey | undefined>>, rec
         headers: { 'X-Report-Task': taskId, ...(scope.saved && { 'X-Report-View': 'saved' }) },
       })
       if (controller.signal.aborted) return
-      if ([401, 403, 404].includes(response.status)) recheck()
+      if ([401, 403, 404].includes(response.status)) recheck(response.status)
       if (response.status !== 200) throw new Error()
       const result = await response.json()
       signal.throwIfAborted()

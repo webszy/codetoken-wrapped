@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { resolveReportYear } from '~/constants/featured-report'
 import { reportYear } from '~/constants/prompt'
 
 const { siteName, siteUrl } = useRuntimeConfig().public
@@ -6,7 +7,7 @@ const route = useRoute()
 const showAccount = computed(() => route.path === '/')
 const development = import.meta.dev
 const { open, isOpen } = useLoginModal()
-const pageTitle = computed(() => `${siteName} · ${route.params.year ?? reportYear} AI Coding Wrapped`)
+const pageTitle = computed(() => `${siteName} · ${resolveReportYear(route.params.year) ?? reportYear} AI Coding Wrapped`)
 const canonicalUrl = computed(() => new URL(route.path, siteUrl).href)
 
 // Both report links open a separate tab. Never hold up the browser's navigation.
@@ -43,12 +44,14 @@ useHead(() => ({
   <div class="wrapped" :class="{ 'with-account': showAccount, 'signing-in': showAccount && isOpen }" @click="fadeHome">
     <NuxtLink class="aster-brand antialiased text-white" to="/">{{ siteName }}</NuxtLink>
     <div v-if="showAccount" class="wrapped-account">
-      <UButton v-if="development" color="neutral" variant="ghost" class="account-pill px-5" @click="open()">Sign In</UButton>
+      <UButton v-if="development" color="neutral" variant="ghost" class="wrapped-sign-in" label="Sign in" @click="open()" />
       <LazyAuthWrappedAccount v-else />
     </div>
     <slot />
   </div>
 </template>
+
+<style src="~/assets/css/wrapped-sign-in.css"></style>
 
 <style scoped>
 @font-face {

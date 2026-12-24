@@ -3,6 +3,7 @@ import { createTaskPrompt, reportYear, type PromptTicket } from '../constants/pr
 import { isProduct, type Product } from '../../shared/wrapped/products.ts'
 
 type Task = Omit<PromptTicket, 'submissionToken'> & {
+  reportId: string
   status: 'awaiting_upload' | 'queued' | 'processing' | 'ready' | 'failed' | 'expired'
   tokenVersion: number
   submissionToken?: string
@@ -19,8 +20,9 @@ const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{1
 class TaskError extends Error {}
 class TemporaryError extends TaskError {}
 
-async function request(agent: Product, signal: AbortSignal, id?: string, change?: 'cancel' | 'reissue', version?: number) {
-  const body = change ? { tokenVersion: version } : id ? undefined : { agent }
+async function request(agent: Product, signal: AbortSignal, id?: string, change?: 'cancel' | 'reissue', version?: number, reportId?: string) {
+  const body = change ? { tokenVersion: version } : id ? undefined
+    : reportId ? { operation: 'regenerate', agent, reportId } : { operation: 'create', agent }
   const path = id ? base + '/' + id + (change ? '/' + change : '') : base
   const response = await fetch(path, {
     method: body ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
@@ -31,11 +33,23 @@ async function request(agent: Product, signal: AbortSignal, id?: string, change?
   if (response.status === 401) throw new TaskError('Your session ended. Refresh the page and sign in again.')
   if (response.status === 429) throw new TemporaryError('Too many requests. Please wait a minute and try again.')
   if (response.status >= 500) throw new TemporaryError('The task service is unavailable. Please try again later.')
+  if (response.status === 400) {
+    const error = await response.json().catch(() => null)
+    if (response.headers.get('X-Wrapped-Recovery') === 'CLIENT_UPDATE_REQUIRED') {
+      throw new TaskError('CodeToken Wrapped has been updated. Refresh this page, check My Wrapped and copy a new prompt.')
+    }
+    // An old Worker rejects both new operation shapes with INVALID_REQUEST.
+    // This is ambiguous, so offer recovery without assuming version skew.
+    if (!id && error?.code === 'INVALID_REQUEST') {
+      throw new TaskError('The task request was rejected. Refresh this page and check My Wrapped before trying again.')
+    }
+  }
+  if (response.status === 409 && !id) throw new TaskError('Report changed. Open My Wrapped to check the latest version.')
   if (response.status === 409) throw new TaskError('The task changed or is busy. Try again in a moment.')
   if (!response.ok) throw new Error('TASK_UNAVAILABLE')
   const { success, data } = await response.json() as { success: boolean, data: Task }
   if (success !== true || !data || typeof data.taskId !== 'string' || !uuid.test(data.taskId) || (id && data.taskId !== id)
-    || data.year !== reportYear || data.agent !== agent || !Number.isSafeInteger(data.tokenVersion)
+    || !uuid.test(data.reportId) || (reportId && data.reportId !== reportId) || data.year !== reportYear || data.agent !== agent || !Number.isSafeInteger(data.tokenVersion)
     || data.tokenVersion < 1 || typeof data.expiresAt !== 'string' || !Number.isFinite(Date.parse(data.expiresAt))
     || (change && data.tokenVersion !== version! + 1)) throw new Error('INVALID_TASK')
   // Only creation and explicit reissue can deliver a credential. Status and
@@ -57,7 +71,8 @@ export function usePromptTask(agent: Ref<Product | undefined>, owner: Ref<string
   const notice = ref('')
   const decision = shallowRef<Decision>()
   const known = shallowRef<{ id: string, version: number }>()
-  let heldPrompt = ''
+  let target: string | undefined
+  let heldTicket: PromptTicket | undefined
   let expires = 0
   let timer: ReturnType<typeof setTimeout> | undefined
   let operation: AbortController | undefined
@@ -65,11 +80,12 @@ export function usePromptTask(agent: Ref<Product | undefined>, owner: Ref<string
   function clearText() {
     clearTimeout(timer)
     text.value = ''
-    heldPrompt = ''
+    heldTicket = undefined
     expires = 0
   }
 
   function reset() {
+    target = undefined
     operation?.abort()
     operation = undefined
     busy.value = false
@@ -110,7 +126,7 @@ export function usePromptTask(agent: Ref<Product | undefined>, owner: Ref<string
       + (canCancel && task.recoverable ? ' Only the original data can be retried. Cancel this task to start over with different data.' : '') }
   }
 
-  async function prepare(action: 'check' | 'create' | 'reissue' | 'cancel' = 'check') {
+  async function prepare(action: 'check' | 'create' | 'reissue' | 'cancel' = 'check', workflow: 'full' | 'upload' = 'full') {
     if (!owner.value || busy.value) return
     if (action === 'cancel' ? !decision.value?.canCancel : action !== 'check' && action !== decision.value?.action) return
     const source = agent.value
@@ -124,8 +140,10 @@ export function usePromptTask(agent: Ref<Product | undefined>, owner: Ref<string
       const change = action === 'reissue' || action === 'cancel' ? action : undefined
       if (change && !known.value) throw new Error('NO_TASK')
       const id = action === 'create' ? undefined : known.value?.id
-      let task = await request(source, signal, id, change, known.value?.version)
+      if (action === 'create' && !target) throw new Error('NO_REPORT')
+      let task = await request(source, signal, id, change, known.value?.version, target)
       signal.throwIfAborted()
+      target = task.reportId
       if (change === 'cancel') {
         if (task.status !== 'expired') throw new Error('CANCEL_UNCONFIRMED')
         clearText()
@@ -134,7 +152,7 @@ export function usePromptTask(agent: Ref<Product | undefined>, owner: Ref<string
         return
       }
       if (!id && task.reused === true) {
-        task = await request(source, signal, task.taskId)
+        task = await request(source, signal, task.taskId, undefined, undefined, target)
         signal.throwIfAborted()
       }
       const same = known.value?.id === task.taskId && known.value.version === task.tokenVersion
@@ -142,8 +160,8 @@ export function usePromptTask(agent: Ref<Product | undefined>, owner: Ref<string
       decision.value = undefined
       // The deadline may have passed while the status request was in flight.
       notice.value = ''
-      if (task.status === 'awaiting_upload' && same && heldPrompt && expires > Date.now() && expires === Date.parse(task.expiresAt)) {
-        text.value = heldPrompt
+      if (task.status === 'awaiting_upload' && same && heldTicket && expires > Date.now() && expires === Date.parse(task.expiresAt)) {
+        text.value = createTaskPrompt(source, heldTicket, workflow)
         return text.value
       }
       clearText()
@@ -155,10 +173,11 @@ export function usePromptTask(agent: Ref<Product | undefined>, owner: Ref<string
         decision.value = explain({ ...task, status: 'expired', canCancel: true })
         return
       }
-      const prompt = createTaskPrompt(source, { ...task, submissionToken: task.submissionToken })
+      const ticket = { ...task, submissionToken: task.submissionToken }
+      const prompt = createTaskPrompt(source, ticket, workflow)
       expires = Date.parse(task.expiresAt)
       timer = setTimeout(checkExpiry, expires - Date.now() + 1)
-      heldPrompt = prompt
+      heldTicket = ticket
       text.value = prompt
       return prompt
     }
@@ -187,5 +206,10 @@ export function usePromptTask(agent: Ref<Product | undefined>, owner: Ref<string
     return prepare('check')
   }
 
-  return { text, busy, notice, decision, prepare, restore, reset, checkExpiry, taskId: () => known.value?.id }
+  function selectReport(reportId?: string) {
+    reset()
+    target = reportId
+  }
+
+  return { selectReport, text, busy, notice, decision, prepare, restore, reset, checkExpiry, taskId: () => known.value?.id }
 }

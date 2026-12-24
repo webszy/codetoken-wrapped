@@ -93,7 +93,7 @@ R.1 保留 All 入口。对于没有历史 legacy 归档的用户，过渡期间
 | 根项目 build | 失败。Nitro SSR 解析不到 `shared/wrapped/consistency.ts`，与 07.8 的 F08 一致 |
 | lint | 标准脚本找不到 eslint，与 07.8 的 F09 一致；直接调用已安装的 ESLint 10.7.0 使用同一配置全仓检查通过 |
 
-核心复验可运行 `npm run test:unit`、`npm run test:wrapped`、`npm run build:home`。迁移用例位于 [wrapped-single-agent-migration.test.ts](../scripts/wrapped-single-agent-migration.test.ts)。Wrangler 空库复验可指定新的临时目录运行 `wrangler d1 migrations apply WRAPPED_DB --config wrangler.home.jsonc --local --persist-to <临时目录>`。本阶段没有运行生产写入验收脚本。
+核心复验可运行 `npm run test:unit`、`npm run test:wrapped`、`npm run build:home`。迁移用例位于 [wrapped-single-agent-migration.test.ts](../scripts/wrapped-single-agent-migration.test.ts)。Wrangler 空库复验可指定新的临时目录运行 `node scripts/home/migrate.mjs --init-local`。本阶段没有运行生产写入验收脚本。
 
 ## 10. 生产切换及后续工作
 

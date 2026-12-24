@@ -19,6 +19,10 @@ export const reports = sqliteTable('reports', {
   agent: text('agent', { enum: [...products, 'legacy'] }).notNull().default('legacy'),
   latestTaskId: text('latest_task_id'),
   deleting: integer('deleting', { mode: 'boolean' }).notNull().default(false),
+  deleteStarted: integer('delete_started').notNull().default(0),
+  deleteDue: integer('delete_due').notNull().default(0),
+  deleteFailures: integer('delete_failures').notNull().default(0),
+  deleteLease: integer('delete_lease').notNull().default(0),
   legacyArchived: integer('legacy_archived', { mode: 'boolean' }).notNull().default(false),
   status: text('status', { enum: ['draft', 'ready'] }).notNull().default('draft'),
   isPublic: integer('is_public', { mode: 'boolean' }).notNull().default(false),
@@ -26,7 +30,7 @@ export const reports = sqliteTable('reports', {
   shareId: text('share_id').notNull(),
   ...timestamps(),
 }, t => [
-  index('reports_deleting').on(t.id).where(sql`${t.deleting}=1`),
+  index('reports_delete_due').on(t.deleteDue, t.id).where(sql`${t.deleting}=1`),
   uniqueIndex('reports_owner_year_agent').on(t.clerkUserId, t.year, t.agent),
   check('reports_agent', sql`${t.agent} in ('codex','claude','antigravity','grok','legacy')`),
   check('reports_archive', sql`${t.legacyArchived}=0 or (${t.legacyArchived}=1 and ${t.agent}='legacy')`),
@@ -160,3 +164,17 @@ export const retiredReports = sqliteTable('retired_report_ids', {
   reportId: text('report_id').primaryKey(),
   shareId: text('share_id').notNull().unique(),
 })
+
+// One independent row survives report retirement. Never store a task or credential here.
+export const homeControl = sqliteTable('home_control', {
+  id: integer('id').primaryKey(),
+  generation: integer('generation').notNull().default(0),
+  due: integer('due').notNull().default(0),
+  reportId: text('report_id').notNull().default(''),
+  writesBlocked: integer('writes_blocked').notNull().default(0),
+}, t => [
+  check('control_singleton', sql`${t.id}=1`),
+  check('control_generation', sql`typeof(${t.generation})='integer' and ${t.generation} between 0 and 9007199254740991`),
+  check('control_due', sql`typeof(${t.due})='integer' and ${t.due} between 0 and 9007199254740991`),
+  check('control_blocked', sql`${t.writesBlocked} in (0,1)`),
+])

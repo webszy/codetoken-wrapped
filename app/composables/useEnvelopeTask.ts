@@ -1,4 +1,5 @@
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
+import { isPolling, joinEnvelopePoll, openChannel } from '../utils/envelope-poll.ts'
 import { reportYear } from '../constants/prompt.ts'
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -25,7 +26,6 @@ const hints = {
   ready: '轻触火漆，拆开来信',
 }
 type State = keyof typeof hints
-const waiting = new Set<State>(['awaiting_upload', 'reserved', 'queued', 'processing', 'recoverable', 'limited', 'retry'])
 
 export function envelopeState(input: unknown, taskId: string): State {
   if (!input || typeof input !== 'object') return 'retry'
@@ -72,9 +72,11 @@ export function useEnvelopeTask(
   visible: Readonly<Ref<boolean>>,
   onLock: () => void,
   requestedVersion?: number,
+  account?: Readonly<Ref<string | null | undefined>>,
 ) {
   const state = ref<State>('checking')
   const hint = computed(() => hints[state.value])
+  let poll: ReturnType<typeof joinEnvelopePoll> | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   let active: AbortController | undefined
   let attempts = 0
@@ -86,8 +88,24 @@ export function useEnvelopeTask(
   let pinned = false
   const confirmed = shallowRef<ReportKey>()
   const readOnly = ref(false)
+  const reconnecting = ref(false)
+
+  function lock() {
+    reconnecting.value = false
+    opened = false
+    pinned = false
+    confirmed.value = undefined
+    readOnly.value = false
+    onLock()
+  }
+
+  function leavePoll() {
+    poll?.close()
+    poll = undefined
+  }
 
   function cancel() {
+    leavePoll()
     clearTimeout(timer)
     active?.abort()
     active = undefined
@@ -100,7 +118,7 @@ export function useEnvelopeTask(
 
   async function check(open?: () => void) {
     const id = taskId.value
-    if (stopped || active || !visible.value || !session.value || !validId(id)) return
+    if (stopped || active || !visible.value || !session.value || (account && !account.value) || !validId(id)) return
     if (retryAt > Date.now()) {
       state.value = 'limited'
       schedule(retryAt - Date.now())
@@ -114,27 +132,20 @@ export function useEnvelopeTask(
     let delay = pollDelay(++attempts)
     let notBefore = 0
     let current: ReportKey | undefined
+    let transient = false
     let historical = false
     let resultReadOnly = false
     try {
-      // Serialize reads across windows of the same origin when Web Locks is available.
-      const read = async () => {
-        const response = await fetch('/api/report-tasks/' + id, {
-          method: 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal,
-        })
-        const result = response.status === 200 ? await response.json() : undefined
-        return { response, result }
-      }
-      const locks = globalThis.window?.navigator.locks
-      const { response, result } = locks
-        ? await locks.request('wrapped:envelope:' + id, { signal }, read)
-        : await read()
+      const response = await fetch('/api/report-tasks/' + id, {
+        method: 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal,
+      })
+      const result = response.status === 200 ? await response.json() : undefined
       if (response.status === 401) next = 'signedOut'
       else if ([400, 403, 404].includes(response.status)) next = 'unavailable'
       else if (response.status === 200) {
         if (result?.success === true) {
           next = envelopeState(result.data, id)
-          if (validId(result.data.reportId)) observedReportId = result.data.reportId
+          if (validId(result.data?.reportId)) observedReportId = result.data.reportId
           const prior = confirmed.value
           // An explicit saved view or a previously opened book may stay on a
           // superseded task. A pending task link still requires a current result.
@@ -152,7 +163,8 @@ export function useEnvelopeTask(
           else if (requestedVersion !== undefined && next !== 'retry') next = 'unavailable'
         }
       }
-      else if (response.status === 429 || response.status === 503) {
+      else if ([429, 500, 502, 503, 504].includes(response.status)) {
+        transient = true
         const wait = retryDelay(response.headers.get('Retry-After'))
         if (response.status === 429) next = 'limited'
         if (wait || response.status === 429) {
@@ -161,16 +173,26 @@ export function useEnvelopeTask(
         }
       }
     }
-    catch {
-      // A timeout or malformed response only invalidates this observation.
+    catch (error) {
+      // A malformed successful response is not evidence of a network failure.
+      transient = !(error instanceof SyntaxError)
       next = 'retry'
     }
     if (controller !== active || controller.signal.aborted) return
     active = undefined
-    if (signal.aborted) next = 'retry'
+    if (signal.aborted) {
+      transient = true
+      next = 'retry'
+    }
     retryAt = notBefore
     state.value = next
+    if (!isPolling(next)) {
+      poll?.send('recheck')
+      leavePoll()
+    }
     if (next === 'ready' && current) {
+      attempts = 0
+      reconnecting.value = false
       readOnly.value = historical || resultReadOnly
       confirmed.value = current
       if (open && !opened) {
@@ -180,13 +202,23 @@ export function useEnvelopeTask(
       }
       return
     }
-    if (next !== 'retry' && next !== 'limited') {
-      confirmed.value = undefined
-      pinned = false
+    // Only preserve an already opened, verified book. Retry/limited never
+    // authorize an open. Keep the exact same key so the reader stays mounted.
+    if (transient && opened && pinned && confirmed.value) reconnecting.value = true
+    else lock()
+    if (!isPolling(next)) return
+    const owner = account?.value
+    if (poll) poll.send({ state: next, retryAt })
+    else if (owner && next !== 'retry' && next !== 'limited' && requestedVersion === undefined) {
+      // Join only after a successful owner GET. Followers never set confirmed.
+      poll = joinEnvelopePoll(owner, id, delay, schedule, (status, deadline) => {
+        state.value = status
+        retryAt = deadline
+        attempts++
+      }, () => { if (!active) refresh() })
+      return
     }
-    opened = false
-    onLock()
-    if (waiting.has(next)) schedule(delay)
+    schedule(delay)
   }
 
   function refresh() {
@@ -198,22 +230,30 @@ export function useEnvelopeTask(
     if (visible.value) void check()
   }
 
-  watch([taskId, session], () => {
-    opened = false
-    pinned = false
+  // A denial on a version or letters endpoint revokes the whole local book,
+  // even if another status read is in flight or the network then goes away.
+  function recheck(status?: number) {
+    if (status === undefined) return refresh()
+    cancel()
+    state.value = status === 401 ? 'signedOut' : 'unavailable'
+    lock()
+  }
+
+  watch([taskId, session, () => account?.value], () => {
     observedReportId = undefined
-    confirmed.value = undefined
-    readOnly.value = false
     retryAt = 0
     attempts = 0
-    onLock()
+    lock()
     refresh()
   }, { immediate: true, flush: 'sync' })
   watch(visible, refresh, { flush: 'sync' })
-  const channel = typeof window !== 'undefined' && window.BroadcastChannel
-    ? new BroadcastChannel('wrapped:report-deletion') : undefined
+  const channel = openChannel('wrapped:report-deletion')
   if (channel) channel.onmessage = (event) => {
-    if (event.data === observedReportId) refresh()
+    if (!observedReportId || event.data !== observedReportId) return
+    // Discard immediately, including hidden tabs. Only an owner GET can
+    // grant access again, never a broadcast or a failed revalidation.
+    lock()
+    refresh()
   }
   onScopeDispose(() => {
     channel?.close()
@@ -232,5 +272,5 @@ export function useEnvelopeTask(
     opened = false
   }
 
-  return { state, hint, confirmed, readOnly, tryOpen, replay, refresh }
+  return { state, hint, confirmed, readOnly, reconnecting, tryOpen, replay, refresh, recheck }
 }

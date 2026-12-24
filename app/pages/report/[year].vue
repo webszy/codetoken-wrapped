@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { useAuth, useUser } from '@clerk/nuxt/composables'
+import { creatorXUsername } from '~/constants/creator-projects'
+import { resolveReportYear } from '~/constants/featured-report'
 import { useEnvelopeTask } from '~/composables/useEnvelopeTask'
 import { reportProfile, usePersonalReport } from '~/composables/usePersonalReport'
 import { cardDescription, createReportCard } from '~/utils/report/artwork'
@@ -9,12 +11,15 @@ import type { LetterEdition } from '~/utils/report/letter-book'
 definePageMeta({
   layout: 'wrapped',
   key: route => Object.hasOwn(route.query, 'task') || Object.hasOwn(route.query, 'version') ? route.fullPath.split('#')[0]! : route.path,
-  // The V1 report schema accepts years from 2000 through 2099.
-  validate: route => typeof route.params.year === 'string' && /^20\d{2}$/.test(route.params.year),
+  validate: (route) => {
+    const personal = Object.hasOwn(route.query, 'task') || Object.hasOwn(route.query, 'version')
+    if (route.params.year === creatorXUsername) return !personal
+    return personal && resolveReportYear(route.params.year) !== undefined
+  },
 })
 
 const route = useRoute()
-const year = Number(route.params.year)
+const year = resolveReportYear(route.params.year)!
 // Even an empty or malformed personal link must never enter the demo branch.
 const personal = Object.hasOwn(route.query, 'task') || Object.hasOwn(route.query, 'version')
 const saved = Object.hasOwn(route.query, 'version')
@@ -60,10 +65,10 @@ const session = computed(() => {
 const task = personal ? useEnvelopeTask(taskId, session, visible, () => {
   if (phase.value !== 'closed') reset()
   notice.value = ''
-}, saved ? version : undefined) : undefined
+}, saved ? version : undefined, auth?.userId) : undefined
 const locked = computed(() => !!task && task.state.value !== 'ready')
 
-const body = task ? usePersonalReport(task.confirmed, task.refresh) : undefined
+const body = task ? usePersonalReport(task.confirmed, task.recheck) : undefined
 const paper = ref<'loading' | 'error' | 'ready'>('loading')
 const paperStatus = computed(() => body?.failed.value ? 'error' : paper.value)
 const reading = computed(() => phase.value === 'open' && (preview || (personal && paperStatus.value === 'ready')))
@@ -81,7 +86,7 @@ async function preparePersonal() {
     reader.value = component.default
     edition.value = {
       report, ...reportProfile(profile?.user.value), letters: [],
-      owner: { key, visible, readOnly: task.readOnly, recheck: task.refresh },
+      owner: { key, visible, readOnly: task.readOnly, recheck: task.recheck },
     }
   }
   catch {
@@ -286,7 +291,7 @@ onBeforeUnmount(() => {
         <template #error>
           <div class="hint" role="alert">
             来信加载失败
-            <UButton class="retry" color="neutral" variant="outline" :href="personal ? route.fullPath : `/report/${year}`" external>重试</UButton>
+            <UButton class="retry" color="neutral" variant="outline" :href="personal ? route.fullPath : route.path" external>重试</UButton>
           </div>
         </template>
         <UButton
@@ -321,7 +326,9 @@ onBeforeUnmount(() => {
         保存卡片
       </UButton>
     </div>
-    <span class="notice" role="status">{{ notice }}</span>
+    <span class="notice" :class="{ reconnecting: task?.reconnecting.value }" role="status">
+      {{ task?.reconnecting.value ? 'Connection interrupted. Reconnecting…' : notice }}
+    </span>
   </main>
 </template>
 

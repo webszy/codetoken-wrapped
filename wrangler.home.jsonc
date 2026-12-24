@@ -12,7 +12,7 @@
       "binding": "WRAPPED_DB",
       "database_name": "codetoken-wrapped-db",
       "database_id": "01471ca8-5293-4a99-a041-386cf582a173",
-      "migrations_dir": "scripts/home/drizzle"
+      "migrations_dir": "scripts/home/guarded-migrations"
     }
   ],
   "triggers": { "crons": ["*/10 * * * *"] },

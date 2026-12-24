@@ -143,9 +143,7 @@ function retry() {
       </div>
       <UserButton :appearance="{ elements: { avatarBox: { width: '36px', height: '36px' } } }" />
     </div>
-    <UButton v-else color="neutral" variant="ghost" class="account-pill px-5" @click="openLogin()">
-      Sign In
-    </UButton>
+    <UButton v-else color="neutral" variant="ghost" class="wrapped-sign-in" label="Sign in" @click="openLogin()" />
   </UiAsyncState>
 </template>
 

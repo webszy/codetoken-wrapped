@@ -200,3 +200,89 @@ test('the exact outer prompt gates transport, posts only approved bytes and pers
     assert.deepEqual(JSON.parse(String(stored!.report_json)), report)
   }
 })
+
+test('Upload Only reviews the saved file without history and sends exactly the re-approved bytes', async (t) => {
+  const skill = await readFile('public/skill.md', 'utf8')
+  const collect = createWrappedPrompt(wrappedOrigin, 'codex')
+  assert.match(collect, /Collect Only/)
+  assert.match(collect, /Stop after Part 1/)
+  assert.match(collect, /local file location/)
+  assert.ok(collect.includes(hash(skill)))
+  const code = skill.match(/^\x60{3}js\n([\s\S]+?)\n\x60{3}$/m)![1]!
+  assert.doesNotMatch(code, /fetch|import|require|credential|collectReport/)
+  const { file, home } = await fixture(t)
+  await file('.codex/sessions/rollout-a.jsonl', [meta(secret), detail('r', { model: 'gpt-5' })])
+  const { official, independent } = await compare(home, 'codex')
+  // A separate empty directory with no collector, history or network capability.
+  const saved = await fixture(t)
+  const read = () => readFile(join(saved.home, 'report.json'))
+  const validate = (r: unknown) => check(r) && validateReport(r).ok
+  const f = await worker(t)
+  let now = Date.now()
+  const ticket = { taskId: f.id, submissionToken: f.token, agent: 'codex' as const, year: 2026,
+    expiresAt: new Date(now + 60000).toISOString() }
+  const prompt = createTaskPrompt('codex', ticket, 'upload')
+  const full = createTaskPrompt('codex', ticket)
+  assert.ok(prompt.length < 1100 && prompt.length < full.length / 8)
+  assert.ok(full.includes(code) && prompt.includes(hash(skill)))
+  assert.match(prompt, /Do not scan history or collect again/)
+  assert.match(prompt, /missing or invalid, stop/)
+  assert.match(prompt, /explicit approval/)
+  assert.doesNotMatch(prompt, /--agent|wrapped\.mjs|```|collectReport|Script Mode|Agent Mode/)
+  for (const line of ['Agent: codex', 'Year: 2026', 'Task ID: ' + f.id, 'Submission credential: ' + f.token,
+    'Expires at (UTC): ' + ticket.expiresAt, 'Submission endpoint: ' + wrappedOrigin + '/api/report-tasks/' + f.id + '/submit']) {
+    assert.ok(prompt.includes(line))
+  }
+  for (const invalid of [{ year: 2025 }, { agent: 'grok' as const }, { expiresAt: new Date(0).toISOString() },
+    { taskId: '../other' }, { submissionToken: 'invalid' }]) {
+    assert.throws(() => createTaskPrompt('codex', { ...ticket, ...invalid }, 'upload'))
+  }
+  const factory = runInNewContext(code + '\nreportReview', {
+    JSON, crypto, Uint8Array, TextDecoder, Date: { now: () => now, parse: Date.parse },
+  })
+  const endpoint = prompt.match(/^Submission endpoint: (.+)$/m)![1]!
+  const fields = { agent: 'codex', year: 2026, expiresAt: ticket.expiresAt, endpoint }
+  const { reviewFile, approvedFile } = factory(fields)
+  const review = () => reviewFile(read, 'Script Mode', validate)
+  await assert.rejects(review(), { code: 'ENOENT' })
+  await saved.file('report.json', '{')
+  await assert.rejects(review())
+  await saved.file('report.json', JSON.stringify({ ...official, metadata: { ...official.metadata, year: 2025 } }))
+  await assert.rejects(review())
+  for (const invalid of ['\uFEFF' + JSON.stringify(official), JSON.stringify(official) + '\n']) {
+    await saved.file('report.json', invalid)
+    await assert.rejects(review())
+  }
+  await saved.file('report.json', JSON.stringify(official))
+  await assert.rejects(factory({ ...fields, agent: 'claude' }).reviewFile(read, 'Script Mode', validate))
+  const first = await review()
+  assert.equal(first.tokens.totalTokens, 120)
+  assert.equal(first.hash, hash(await read()))
+  assert.equal(first.endpoint, endpoint)
+  let requests = 0
+  const submit = async (pin: string, yes: unknown) => {
+    const result = await approvedFile(read, pin, yes, validate)
+    if (typeof result === 'string') return result
+    requests++
+    return upload(new Request(endpoint, { method: 'POST', headers: {
+      'Content-Type': 'application/json', Authorization: 'Bearer ' + f.token,
+    }, body: result }), f.env, f.id)
+  }
+  for (const answer of [false, undefined, 'Yes', 'View Full JSON']) assert.equal(await submit(first.hash, answer), 'DECLINED')
+  now += 61000
+  assert.equal(await submit(first.hash, true), 'EXPIRED')
+  now -= 61000
+  await saved.file('report.json', JSON.stringify(independent))
+  assert.equal(await submit(first.hash, true), 'CHANGED')
+  assert.equal(requests, 0)
+  assert.equal(f.messages.length, 0)
+  const second = await reviewFile(read, 'Agent Mode', validate)
+  assert.notEqual(first.hash, second.hash)
+  assert.equal((await submit(second.hash, true)).status, 202)
+  assert.equal((await submit(second.hash, true)).status, 202)
+  assert.equal(f.messages.length, 1)
+  await f.deliver()
+  assert.equal(f.status(), 'ready')
+  const row = f.sql.prepare('SELECT report_json FROM report_submissions WHERE task_id=?').get(f.id)
+  assert.deepEqual(JSON.parse(String(row!.report_json)), independent)
+})

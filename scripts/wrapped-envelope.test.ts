@@ -211,7 +211,7 @@ test('owner GET tracks real submission, recovery, consumer, absent letters and v
   assert.equal(ui.gate.state.value, 'ready')
   assert.equal((await collection(f.env.WRAPPED_DB, owner, first.reportId))?.received, 0)
   assert.equal(changes(), before)
-  const second = await create()
+  const second = await createTask(db, owner, 'codex', undefined, first.reportId)
   ui.task.value = second.taskId
   await flush()
   assert.equal(ui.gate.state.value, 'awaiting_upload')
@@ -221,7 +221,7 @@ test('owner GET tracks real submission, recovery, consumer, absent letters and v
   ui.task.value = first.taskId
   await flush()
   assert.equal(ui.gate.state.value, 'superseded')
-  const third = await createTask(db, owner, 'codex', new Date(Date.now() - 31 * 60000))
+  const third = await createTask(db, owner, 'codex', new Date(Date.now() - 31 * 60000), first.reportId)
   ui.task.value = third.taskId
   await flush()
   await ui.resume()
@@ -269,4 +269,134 @@ test('failed, cancelled and superseded reports stop their timers and never autho
     assert.equal(ui.calls.length, count)
   }
   assert.equal(ui.plays(), 0)
+})
+
+test('a verified open edition survives transient reads and retry deadlines without replaying or replacing its key', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1800000000000 })
+  t.mock.method(Math, 'random', () => 0.5)
+  let failure = ''
+  let locks = 0
+  let plays = 0
+  let reads = 0
+  const visible = ref(true)
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  t.mock.method(globalThis, 'fetch', async () => {
+    reads++
+    if (failure === 'offline') throw new TypeError('offline')
+    if (failure === 'timeout') throw new DOMException('timeout', 'TimeoutError')
+    if (failure) return new Response(null, { status: Number(failure),
+      headers: failure === '429' ? { 'Retry-After': '60' } : {} })
+    return success(ready)
+  })
+  const gate = scope.run(() => useEnvelopeTask(ref(taskId), ref('session'), visible, () => { locks++ }, 1))!
+  await flush()
+  await gate.tryOpen(() => plays++)
+  const key = gate.confirmed.value
+  assert.ok(key)
+  assert.equal(plays, 1)
+  for (const value of ['503', 'offline', 'timeout', '429', '500', '502', '504']) {
+    failure = value
+    visible.value = false
+    visible.value = true
+    await flush()
+    assert.equal(gate.reconnecting.value, true)
+    assert.equal(gate.confirmed.value, key)
+    const before = reads
+    failure = ''
+    if (value === '429') {
+      gate.refresh()
+      t.mock.timers.tick(60000)
+      assert.equal(reads, before)
+      assert.equal(gate.reconnecting.value, true)
+      t.mock.timers.tick(500)
+    }
+    else t.mock.timers.tick(5000)
+    await flush()
+    assert.equal(reads, before + 1)
+    assert.equal(gate.state.value, 'ready')
+    assert.equal(gate.confirmed.value, key)
+    assert.equal(gate.reconnecting.value, false)
+    await gate.tryOpen(() => plays++)
+    assert.equal(plays, 1)
+    assert.equal(locks, 1)
+  }
+})
+
+test('transient failures cannot grant an open, and denials, identity changes or malformed responses clear a running edition', async (t) => {
+  let response = () => success(ready)
+  const ui = setup(t, async () => response())
+  await ui.resume()
+  response = () => new Response(null, { status: 503 })
+  await ui.click()
+  assert.equal(ui.plays(), 0)
+  assert.equal(ui.gate.reconnecting.value, false)
+  assert.equal(ui.gate.confirmed.value, undefined)
+  const open = async () => {
+    response = () => success(ready)
+    await ui.resume()
+    await ui.click()
+    assert.ok(ui.gate.confirmed.value)
+    response = () => new Response(null, { status: 502 })
+    await ui.resume()
+    assert.equal(ui.gate.reconnecting.value, true)
+  }
+  for (const status of [401, 403, 404, 200]) {
+    await open()
+    response = () => status === 200 ? success({ ...ready, taskId: crypto.randomUUID() }) : new Response(null, { status })
+    await ui.resume()
+    assert.equal(ui.gate.confirmed.value, undefined)
+    assert.equal(ui.gate.reconnecting.value, false)
+    assert.equal(ui.gate.state.value, status === 200 ? 'retry' : status === 401 ? 'signedOut' : 'unavailable')
+  }
+  for (const status of [401, 403, 404]) {
+    await open()
+    ui.gate.recheck(status)
+    assert.equal(ui.gate.confirmed.value, undefined)
+    assert.equal(ui.gate.reconnecting.value, false)
+  }
+  for (const session of ['replacement', null]) {
+    await open()
+    ui.session.value = session
+    assert.equal(ui.gate.confirmed.value, undefined)
+    assert.equal(ui.gate.reconnecting.value, false)
+  }
+})
+
+test('a matching deletion evicts the book even while the reader is hidden and cannot revalidate', async (t) => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  Object.assign(globalThis, { window: { BroadcastChannel, navigator: {} } })
+  const sender = new BroadcastChannel('wrapped:report-deletion')
+  t.after(() => {
+    sender.close()
+    if (previous) Object.defineProperty(globalThis, 'window', previous)
+    else Reflect.deleteProperty(globalThis, 'window')
+  })
+  let offline = false
+  const ui = setup(t, async () => {
+    if (offline) throw new TypeError('offline')
+    return success(ready)
+  })
+  await ui.resume()
+  await ui.click()
+  offline = true
+  await ui.resume()
+  ui.visible.value = false
+  const fence = new BroadcastChannel('wrapped:report-deletion')
+  t.after(() => fence.close())
+  async function broadcast(id: string) {
+    const done = Promise.withResolvers<undefined>()
+    fence.onmessage = () => done.resolve(undefined)
+    sender.postMessage(id)
+    await done.promise
+    await flush()
+  }
+  await broadcast(crypto.randomUUID())
+  assert.ok(ui.gate.confirmed.value)
+  await broadcast(ready.reportId)
+  assert.equal(ui.gate.confirmed.value, undefined)
+  await ui.resume()
+  assert.equal(ui.gate.confirmed.value, undefined)
+  assert.equal(ui.gate.reconnecting.value, false)
+  assert.equal(ui.plays(), 1)
 })

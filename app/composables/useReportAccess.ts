@@ -1,4 +1,4 @@
-import { onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
 import { isTaskId, letterProducts } from '../constants/letter-prompt.ts'
 import { isProduct, type Product } from '../../shared/wrapped/products.ts'
 import { reportYear } from '../constants/prompt.ts'
@@ -20,6 +20,7 @@ export interface Attempt {
   taskId: string
   agent: RainAgent
   status: keyof typeof taskLabels
+  credentialExpired?: boolean
 }
 export interface Overview {
   agent: Product | 'legacy'
@@ -80,8 +81,12 @@ export function useReportAccess(owner: Ref<string | null | undefined>, open: Ref
   const removing = ref<string>()
   let retry: ReturnType<typeof setTimeout> | undefined
   const history = shallowRef<{ versions: (Version & { coverageLabel: string })[], next: number | null }>()
-  const state = ref<'loading' | 'error' | 'ready'>('loading')
+  const state = ref<'idle' | 'loading' | 'error' | 'ready' | 'refreshing'>('idle')
   const listing = ref(false)
+  const refreshFailed = ref(false)
+  // An empty overview is a successful read. Keep the four creation entries.
+  const panelState = computed(() => state.value === 'ready' && !listing.value && !reports.value.length
+    ? 'empty' : state.value)
   let active: AbortController | undefined
 
   function clear() {
@@ -93,7 +98,8 @@ export function useReportAccess(owner: Ref<string | null | undefined>, open: Ref
     selected.value = undefined
     history.value = undefined
     listing.value = false
-    state.value = 'loading'
+    refreshFailed.value = false
+    state.value = 'idle'
   }
 
   async function load(id?: string, before?: number) {
@@ -103,8 +109,11 @@ export function useReportAccess(owner: Ref<string | null | undefined>, open: Ref
     selected.value = id
     const controller = new AbortController()
     active = controller
-    state.value = 'loading'
+    const refreshing = !id && !listing.value && state.value === 'ready'
+    refreshFailed.value = false
+    state.value = refreshing ? 'refreshing' : 'loading'
     listing.value = !!id
+    let retainList = refreshing && reports.value.length > 0
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12000)])
     try {
       const path = id ? id + '/versions' : 'overview'
@@ -112,7 +121,11 @@ export function useReportAccess(owner: Ref<string | null | undefined>, open: Ref
         method: 'GET', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal,
         headers: before ? { 'X-Before-Version': String(before) } : { 'X-Report-View': 'list' },
       })
-      if (response.status !== 200) throw new Error()
+      if (response.status !== 200) {
+        if (response.status !== 429 && response.status < 500) retainList = false
+        throw new Error()
+      }
+      retainList = false
       const result = await response.json()
       signal.throwIfAborted()
       if (result?.success !== true) throw new Error()
@@ -132,7 +145,11 @@ export function useReportAccess(owner: Ref<string | null | undefined>, open: Ref
         if (!Array.isArray(list) || list.length > 5 || new Set(list.map(r => r.agent)).size !== list.length
           || list.some(r => !isTaskId(r.reportId) || r.year !== reportYear || (!isProduct(r.agent) && r.agent !== 'legacy')
             || typeof r.deleting !== 'boolean' || (r.current !== null && !validSaved(r.current))
-            || !Array.isArray(r.tasks) || !r.tasks.every(t => isTaskId(t.taskId)
+            || !Array.isArray(r.tasks) || r.tasks.length > (r.agent === 'legacy' ? 5 : 1)
+            || new Set(r.tasks.map(t => t.taskId)).size !== r.tasks.length
+            || new Set(r.tasks.map(t => t.agent)).size !== r.tasks.length
+            || !r.tasks.every(t => isTaskId(t.taskId)
+              && (t.credentialExpired === undefined || typeof t.credentialExpired === 'boolean')
               && rainAgents.includes(t.agent) && Object.hasOwn(taskLabels, t.status)))) throw new Error()
         reports.value = list
         history.value = undefined
@@ -140,7 +157,12 @@ export function useReportAccess(owner: Ref<string | null | undefined>, open: Ref
       state.value = 'ready'
     }
     catch {
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted || active !== controller) return
+      if (retainList) {
+        state.value = 'ready'
+        refreshFailed.value = true
+        return
+      }
       reports.value = []
       history.value = undefined
       state.value = 'error'
@@ -198,5 +220,5 @@ export function useReportAccess(owner: Ref<string | null | undefined>, open: Ref
     if (value) void load()
   }, { immediate: true, flush: 'sync' })
   onScopeDispose(clear)
-  return { reports, selected, listing, history, state, load, remove, removing }
+  return { reports, selected, listing, history, state, panelState, refreshFailed, load, remove, removing }
 }

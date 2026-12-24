@@ -1,12 +1,22 @@
 # CodeToken Wrapped
 
-[CodeToken Wrapped](https://wrapped.codetoken.cloud) 统计用户设备上仍可验证的年度 AI 编程用量。首页可选择 Codex、Claude Code、Grok Build CLI、Antigravity 或 All。选择 Antigravity 时分别检查 CLI 和 IDE，只有 All 会发现所有已适配的本地来源。不同来源的实机验证范围见[开发与验收记录](docs/collector-development.md)。
+[CodeToken Wrapped](https://wrapped.codetoken.cloud) 统计用户设备上仍可验证的年度 AI 编程用量。首页可选择 Codex、Claude Code、Grok Build CLI 或 Antigravity。每个 Agent 有独立的年度报告、版本和凭证。Antigravity 同时检查 CLI 和 IDE。历史 Legacy 报告保留现有阅读、历史和进度入口，不开放 All 创建、归档报告重新生成或旧凭证续签。实机范围见[采集记录](docs/collector-development.md)。
+
+| 使用场景 | 操作 |
+|---|---|
+| Collect Only | 未登录也能选择 Agent，点击 Copy Prompt。Agent 采集、校验、保存私有 report.json 并展示摘要，到此停止，无服务端任务或上传 |
+| Full Workflow | 已登录且没有对应采集提示时，点击 Copy Prompt 一次完成采集、审阅和明确批准后的上传 |
+| Upload Only | 成功复制采集提示后，在同一标签页登录并选择相同 Agent。点击 Copy Upload Prompt，交给原对话复用文件。复制记录不证明文件存在，缺失或错误时停止。需要更新统计时可主动选择完整流程 |
+
+登录本身不会创建任务。统计凭证有效 30 分钟，仅交给可信 Agent，避免贴入日志。原始历史、代码和凭证不随统计提交，Agent 的会话、遥测和云处理由其服务商及用户设置决定。拒绝上传可继续保留本地文件，修改文件后需重新审阅。统计授权不含寄语或公开发布授权。
+
+登录后在 My Wrapped 查看报告进度、当前版本和历史。删除单份报告时选中报告，依次点击 Delete、Delete Report。受理后报告立即不可访问，版本和寄语从活动存储分批移除。全部报告可逐份删除或发邮件申请。删除账号请联系 cycceme@gmail.com。已下载的文件由用户管理，备份适用既有保留政策。详见[隐私政策](https://wrapped.codetoken.cloud/privacy)和[条款](https://wrapped.codetoken.cloud/terms)。
 
 首页 Prompt 优先使用 [Skill](https://wrapped.codetoken.cloud/skill.md) 中的官方 Collector。缺少兼容 Node 或所选格式确实不受支持时，执行 Agent 可根据[公开采集规范](https://wrapped.codetoken.cloud/collector/spec.md)和 [V1 Schema](https://wrapped.codetoken.cloud/collector/report-v1.schema.json) 用本机已有工具编写独立的只读采集程序。四项资源均须通过 SHA-256 校验，失败立即停止。采集器只生成本地 JSON。只有带任务凭证的外层 Prompt 才能在用户查看摘要并另行同意后提交统计。
 
 ## 独立寄语
 
-[Skill 2.0](https://wrapped.codetoken.cloud/skill.md) 分别定义统计和寄语任务。统计报告持久化后，登录首页，打开 Copy Prompt → Letter Prompts。输入统计任务 ID 并点 Check report。同页已知的任务会自动填入。仅为当前版本实际纳入的产品逐一复制提示词，分别交给对应 Agent。Antigravity 两端共享一封寄语。
+[统一 Skill](https://wrapped.codetoken.cloud/skill.md) 分别定义统计和寄语任务。统计报告持久化后，登录首页，打开 Copy Prompt → Letter Prompts。输入统计任务 ID 并点 Check report。同页已知的任务会自动填入。仅为当前版本实际纳入的产品逐一复制提示词，分别交给对应 Agent。Antigravity 两端共享一封寄语。
 
 每份寄语 Prompt 带独立的 30 分钟凭证。Agent 只使用已有上下文，完整展示回顾 2026 和展望 2027 的两句话。可修改、重写或跳过。批准后只发送产品、语言和两句原文，公开分享需另行授权。寄语不影响报告可用性。重签会停用旧凭证，替换还会撤销待处理的原投递。详见 [07.3 验收记录](docs/stage-07.3-unified-skill-and-agent-letters-report.md)。
 
@@ -23,7 +33,7 @@ pnpm collect:wrapped --agent codex --year 2026 --timezone Asia/Shanghai
 
 ## 公开 Skill 与发布验收
 
-线上 Worker `codetoken-wrapped` 使用[独立 Nuxt 配置](scripts/home/nuxt.config.ts)和 [wrangler.home.jsonc](wrangler.home.jsonc)。Nuxt 4.5.2 和 Nitro 2.13.4 以 `cloudflare-module` 构建服务端入口 `scripts/home/.output/server/index.mjs`。[首页](https://wrapped.codetoken.cloud/)和[示例报告](https://wrapped.codetoken.cloud/report/2026)由 Worker 按请求渲染，HTML 禁止缓存。无参数的报告页使用内置演示数据，仅开放 [featuredReportUrl](app/constants/featured-report.ts) 指定的年份。登录后访问当前版本、历史版本和恢复任务的流程见 [Stage 07.7](docs/stage-07.7-report-access-version-management-report.md)。
+线上 Worker `codetoken-wrapped` 使用[独立 Nuxt 配置](scripts/home/nuxt.config.ts)和 [wrangler.home.jsonc](wrangler.home.jsonc)。Nuxt 4.5.2 和 Nitro 2.13.4 以 `cloudflare-module` 构建服务端入口 `scripts/home/.output/server/index.mjs`。[首页](https://wrapped.codetoken.cloud/)和[示例报告](https://wrapped.codetoken.cloud/report/WalterAIBuilder)由 Worker 按请求渲染，HTML 禁止缓存。[featuredReportUrl](app/constants/featured-report.ts) 指定精选示例，个人报告使用 /report/2026 并携带任务参数。登录后访问当前版本、历史版本和恢复任务的流程见 [Stage 07.7](docs/stage-07.7-report-access-version-management-report.md)。
 
 [发布脚本](scripts/home/prepare.mjs)将 Skill、采集规范、V1 Schema 和所需资源复制到 `dist/home`。[Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/) 优先分发静态资源。[正式 Worker 入口](scripts/home/worker.ts)处理提交、Queue 和定时对账，其他请求交给 Nitro。保留 `ASSETS` 和专用 D1 的 `WRAPPED_DB` 绑定。首页沿用 [Stage 07.1](docs/stage-07-1-dynamic-prompt.md) 的任务生命周期。[Stage 07.2](docs/stage-07.2-dual-mode-collection-report.md) 只在专属 Prompt 中增加提交步骤。公开预览和 Dev 仍只在本地采集。
 
@@ -31,7 +41,6 @@ pnpm collect:wrapped --agent codex --year 2026 --timezone Asia/Shanghai
 - `pnpm test:wrapped` 和 `pnpm test:unit` 的独立对照用例需要 Python 3.9+ 和本机时区数据，无第三方包。该要求仅用于开发验收，用户的 Agent Mode 可选择本机可用语言。
 - `pnpm build:home` 校验 Skill、规范、Schema、Prompt 摘要、登录组件、Worker 入口和静态目录。用 `pnpm exec wrangler deploy --config wrangler.home.jsonc --dry-run` 检查发布包。
 - 本地开发使用 `pnpm dev`。该模式不加载 Clerk，不需要密钥文件。生产包必须运行在配置了 Clerk 的 Worker 上。
-- `pnpm deploy:home` 重新构建并发布到 `wrapped.codetoken.cloud`。
 - 在同一发布目录运行 `pnpm check:skill:http --production --home`，用本次产物核对报告、Skill 和前端脚本。脚本还会检查未发布年份的 Nitro 404 响应以及未开放的路径。此前的客户端实测范围见 [Stage 03.6 验收记录](docs/public-skill-acceptance.md)。
 
 在 Cloudflare Dashboard 的 `codetoken-wrapped` 生产设置中，使用“添加变量”设置运行时变量，勾选“密钥”可添加 Secret。使用“添加绑定”连接资源。已设置 [`keep_vars: true`](https://developers.cloudflare.com/workers/wrangler/configuration/#source-of-truth) 以便发布时保留控制台变量。以后添加资源绑定时，也要将绑定配置同步到 `wrangler.home.jsonc`。不要将密钥值写入仓库。
@@ -44,7 +53,55 @@ pnpm collect:wrapped --agent codex --year 2026 --timezone Asia/Shanghai
 
 修改 [TypeScript 定义](shared/wrapped/schema.ts) 后运行 `pnpm schema:wrapped` 导出 Schema，运行 `pnpm test:wrapped` 验证结构、计量和跨维度一致性。完整单测 `pnpm test:unit` 已包含这些检查。
 
-## 已保留
+## Wrapped 发布顺序
+
+只使用 [Home 配置](wrangler.home.jsonc) 的 `codetoken-wrapped`、`WRAPPED_DB` 和 `dist/home`。根目录 `wrangler.jsonc`、`pnpm deploy`、`db:deploy` 及商品种子属于另一应用，不得用于 Wrapped。不要把两个 Worker 绑定到同一个生产域名。
+
+### 隔离验收
+
+使用 Node 22.19+（22.x）、24.11+（24.x）或 26+，pnpm 11.24.0，Python 3.9+ 及本机时区数据。干净检出后运行以下命令。开发服务使用 `pnpm dev`，不加载真实 Clerk。浏览器多页回归另需测试机上的 Playwright 和 Chromium。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm run test:unit
+pnpm run test:collector
+pnpm run test:wrapped
+pnpm run typecheck
+pnpm run typecheck:collector
+pnpm run lint
+pnpm run registry:check
+node scripts/build-collector.mjs --check
+node scripts/collection-spec.mjs
+pnpm exec drizzle-kit check --config scripts/home/drizzle.config.ts
+pnpm run db:check
+pnpm run build
+pnpm run build:home
+pnpm exec wrangler types .wrangler/types/wrapped.d.ts --config wrangler.home.jsonc --env-interface WrappedEnv
+pnpm exec tsc -p scripts/home/tsconfig.worker.json --noEmit
+pnpm exec tsc -p scripts/home/tsconfig.server.json --noEmit
+pnpm exec wrangler deploy --dry-run --config wrangler.home.jsonc
+pnpm run check:release:home
+pnpm run db:benchmark:home
+node scripts/home/check-envelope-tabs.mjs
+git diff --check
+```
+
+`node scripts/home/migrate.mjs --init-local` 在临时目录建立全新本地 D1 并打印路径。在该目录中找到业务 SQLite 文件后，可对文件运行 `pnpm run db:preflight:home --local <file>` 和 `pnpm run db:readiness:home --local <file>`。本地发布检查在回环端口 8796 和 9896 使用临时绑定和模拟身份配置，不依赖生产库已升级。首页、示例、隐私与条款为 SSR，哈希资源长期缓存，稳定 Skill、规范和 Schema 必须重新验证。
+
+### 正式环境，只由已授权发布人员操作
+
+1. 固化同一份已验收候选及锁文件。通过受保护进程环境提供 `CLOUDFLARE_ACCOUNT_ID` 和 `CLOUDFLARE_API_TOKEN`，不要写入仓库、命令行或日志。为只读检查、迁移和发布分别使用适当的最小权限。核对 Home 目标。账户、Worker、绑定和数据库标识的联合指纹在 [migrate.mjs](scripts/home/migrate.mjs) 固定，迁移目标变更需代码审查。
+2. 先执行 `pnpm run db:preflight:home --remote` 和 `pnpm run db:readiness:home --remote`。前者检查历史内容及关联，后者还核对目标、登记和按迁移重建的结构。若只缺待应用版本，就绪检查应以 MIGRATION_REQUIRED 退出。其他失败先查原因，不允许跳过。不要手动重放 0004 或 0005。
+3. 预约维护窗口，暂停并行发布和人工写。临时阻止全部 Owner 写、统计及寄语 submit，包括旁路域名。等待旧 HTTP 请求完成，对账预留、在途任务、主队列、延迟重试和 DLQ。排空后暂停两队列投递，切勿清空。暂停 Cron 并等待配置传播和旧批次退出。确认连续快照稳定，记录未完成删除和退役状态。缺少停写或恢复能力时停止切换。
+4. 记录并验证 D1 Time Travel 恢复点、时间、迁移清单、计数和受保护的删除核对记录。确认停写后才在受控作业设置 `WRAPPED_WRITES_FROZEN=confirmed`。这是人工确认，不能阻止任何写入。窗口失效时撤销确认并从头复核。冻结后重跑只读预检。必要时独立运行 `pnpm run db:migrate:home`，程序会再次检查并只执行未登记迁移。从 0005 只补 0006、0007，从 0006 只补 0007。0007 初始化调度游标及阻写开关，默认允许写入，外部停写必须持续。迁移后核对历史计数、指针、外键、删除状态，并再次运行远端就绪检查。
+5. 仅在通过检查且获准发布后执行 `pnpm run deploy:home`。它不执行迁移，必须通过工程验收、制品本地冒烟、目标和实时 D1 就绪检查。HTTP、Consumer 和 Cron 属于同一模块。发布前确认数据库足以接受新版 Cron 恢复，防止发布配置恢复定时器后与冻结操作重叠。避免新旧版本混流。同步切换 Worker、ASSETS、Skill、Collector 及 Schema。直接调用外部 Wrangler 可以绕开项目脚本，应限制部署凭证与 CI 入口。
+6. 核查版本、流量、绑定、触发器和暂停状态。运行 `pnpm check:skill:http --production --home`，核对哈希资源、稳定文件摘要、HTML 及私有 API 缓存、匿名拒绝和法律页面。确认新消费者后恢复队列，核对定时器并观察至少一轮。用受权测试账号验证登录、任务、上传、Ready、下载、历史、寄语及删除后旧凭证失效。再开放公共写入，清除冻结声明并跟踪错误、积压及最老删除等待时间。
+
+**跨版本恢复。** 切换前提醒用户刷新已打开的首页。旧版缺少操作意图的请求会被拒绝。遇到不兼容或摘要不符时停止使用旧 Prompt，保留本地 JSON，刷新后检查 My Wrapped 中的任务，重新复制对应 Prompt。已有本地统计请使用同一 Agent 的 Upload Only，按新 Prompt 核验 Skill、文件及任务范围，重新审阅确认。不要自动重建、重签或忽略摘要。已运行的旧脚本可能只能显示通用错误。
+
+**回退。** 出错立即重新停写并暂停消费和触发器，确认 journal、实际结构及失败事务是否一致。优先保留数据库并前向修复。按[回滚阻写与恢复流程](scripts/home/guarded-migrations/README.md#回滚阻写与恢复)核验 0007、全部写入路径和只读权限。旧 HEAD 禁止接管写入。仅在阻写和读权限均经验证后允许受限只读，否则保持维护并关闭私人访问。只有独立复验删除约束的兼容版本才能复写。Worker 回滚不会还原 D1 或队列。若必须恢复 D1，先在隔离环境核对恢复点之后所有已受理删除、仍在删除和已退役的报告及分享标识。恢复前禁止私有读取，重放撤权、清理和退役，核对新任务、历史、凭证轮换及迟到消息，不能仅依赖已回退的退役表。缺少删除证据时保持关闭。删除调度故障及恢复见[运维说明](scripts/home/guarded-migrations/README.md#删除调度故障)。
+
+## SaaS 模板保留功能（与 Home Worker 分开）
 
 - `/` 年度回顾首页、`/login` 登录/注册与全局登录弹窗。
 - `/pricing` 通用定价；支付完成后回到 `/pricing?order=...`，从服务端轮询订单状态。
@@ -55,7 +112,7 @@ pnpm collect:wrapped --agent codex --year 2026 --timezone Asia/Shanghai
 
 已移除搜索、报告/PDF、R2、Queues、匿名免费额度、OpenWebNinja、Turnstile、Meta Pixel/CAPI、客服、通知中心及原站品牌资源。未引用的 Element Plus 等依赖也已清理。
 
-## 本地启动
+## SaaS 模板本地启动
 
 使用 Node 22.19+（22.x）、24.11+（24.x）或 >=26（推荐 Node 24 LTS），以及 pnpm 11.24。Nuxt 已升级并固定为 4.5.2，其余直接依赖保持原版本；Worker compatibility_date 沿用 2026-07-28，匹配 Wrangler 4.114.0 自带 workerd 支持范围。升级 Wrangler 后再验证并更新兼容日期。
 
@@ -70,11 +127,11 @@ pnpm dev
 
 `.env` 由 Nuxt 开发/构建脚本读取；`.dev.vars` 为 Wrangler 本地运行环境。不要把 `.env` 当作生产 Worker secrets，也不要提交这两个文件。本地开发即使设置了密钥也不会启用 Clerk。
 
-## Clerk
+## Wrapped Clerk
 
 Wrapped 的 `pnpm build:home` 不需要密钥。生产 Worker 的[认证中间件](scripts/home/server/auth.ts)按请求读取 `NUXT_PUBLIC_CLERK_PUBLISHABLE_KEY` 和 `NUXT_CLERK_SECRET_KEY`，兼容已有的 `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` 和 `CLERK_SECRET_KEY`。仅公钥进入公开配置。缺失或格式错误会返回 503。请勿在部署时覆盖现有绑定。
 
-Clerk Production 提供 GitHub 和 Google 两种登录方式。访客可以选 Agent、预览 Prompt、查看 Skill 和 Demo。点击 Copy Prompt 后先登录，再确认隐私说明。确认后才创建或复用 2026 年任务。完整 Prompt 含短期提交凭证，只应粘贴给可信的本地 Agent。拥有者接口读取 Clerk 中间件提供的 `event.context.auth({ acceptsToken: 'session_token' })`，仅在 `isAuthenticated` 为真且存在 `userId` 时接受身份。
+Clerk Production 提供 GitHub 和 Google 两种登录方式。访客可以选 Agent、预览 Prompt、查看 Skill 和 Demo。未登录点击 Copy Prompt 只获取本地采集指令。登录后主动确认复制上传或完整流程提示词时才创建或复用任务。完整 Prompt 含短期提交凭证，只应粘贴给可信的本地 Agent。拥有者接口读取 Clerk 中间件提供的 `event.context.auth({ acceptsToken: 'session_token' })`，仅在 `isAuthenticated` 为真且存在 `userId` 时接受身份。
 
 ## SaaS 模板
 
@@ -130,11 +187,11 @@ GA4 ID `G-SNYP5DWY31` 直接写在 `app/plugins/analytics.client.ts`，不需要
 
 Nuxt 的 `NUXT_PUBLIC_SITE_NAME` 为 `CodeToken Wrapped`。首页的 canonical 和 Open Graph URL 共用 `NUXT_PUBLIC_SITE_URL`，开发默认使用 `http://localhost:3000`，生产构建默认使用 `https://wrapped.codetoken.cloud`。如需预览环境专用地址，在该环境单独覆盖 `NUXT_PUBLIC_SITE_URL` 和 `APP_URL`。本地 Worker 的地址由 `.dev.vars` 提供。
 
-`/terms`、`/privacy`、`/refund-policy` 是明确的待发布占位页，没有复制原站法律条款，上线前填写自己的内容。UI 没有假称现有个人资料编辑页；账号管理使用 Clerk UserButton。
+Wrapped 已有 /terms 和 /privacy 正文。模板的 /refund-policy 不属于 Wrapped 路由。UI 没有假称现有个人资料编辑页；账号管理使用 Clerk UserButton。
 
-## 部署到自己的 Worker / D1
+## SaaS 模板部署到自己的 Worker / D1（不用于 Wrapped）
 
-本模板未创建或部署任何云资源。先登录 Wrangler，创建你自己的 D1：
+模板独立使用时，请先移除与 Wrapped 冲突的域名配置，再登录 Wrangler 创建自己的 D1。
 
 ```sh
 pnpm exec wrangler login

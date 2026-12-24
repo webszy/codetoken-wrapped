@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
-import { copyFile, lstat, mkdir, readFile, readdir, rm } from 'node:fs/promises'
+import { copyFile, lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { sep } from 'node:path'
+import { creatorProjects } from '../../app/constants/creator-projects.ts'
+import { schemaDigest, specDigest } from '../../app/constants/collection-integrity.ts'
 import { featuredReportUrl } from '../../app/constants/featured-report.ts'
 import { collectorDigest, collectorVersion, skillDigest, skillVersion } from '../../app/constants/collector-integrity.ts'
 import { skillPath } from '../../app/constants/prompt.ts'
@@ -29,12 +31,7 @@ assert.equal(config.assets.binding, 'ASSETS')
 assert.equal(config.name, 'codetoken-wrapped')
 assert.equal(config.keep_vars, true, 'Preserve dashboard bindings')
 assert.equal(config.routes[0].pattern, 'wrapped.codetoken.cloud')
-await findPromptChunk([skillDigest, collectorDigest, skillVersion, collectorVersion, skillPath], source)
-await findPromptChunk(['X-Letter-Confirmed', 'submitLetter', '/api/letter-tasks/', 'Letter task only'], source)
 const collectionFiles = ['skill.md', 'collector/spec.md', 'collector/report-v1.schema.json']
-for (const name of collectionFiles) {
-  assert.deepEqual(await readFile(new URL(name, source)), await readFile(new URL('../../public/' + name, import.meta.url)))
-}
 
 // Asset-first routing must never skip Clerk or serve cached session state.
 const files = [
@@ -43,27 +40,45 @@ const files = [
   'report/envelope.webp', 'report/hand.webp', 'report/font-licenses.txt',
   'report/noto-serif.woff2', 'report/cormorant.woff2', 'report/cormorant-italic.woff2',
 ]
-for (const [directory, pattern] of [
-  ['_nuxt', /^(?:[\w./-]+\.(?:js|css|json)|caveat\.[\w-]+\.ttf|observatory\.[\w-]+\.webp)$/],
-  ['aster', /^[\w-]+\.woff2$/],
-  ['creator-projects', /^[\w-]+\.(webp|svg)$/],
-]) {
-  for (const name of await readdir(new URL(directory + '/', source), { recursive: true })) {
-    const path = name.replaceAll(sep, '/')
-    const entry = await lstat(new URL(directory + '/' + path, source))
-    if (entry.isDirectory()) continue
-    assert.ok(entry.isFile() && pattern.test(path) && !/\.(env|vars)/i.test(path), 'Unexpected asset: ' + path)
-    files.push(directory + '/' + path)
-  }
+// Only the active creator logos and the actual font subsets are public.
+for (const project of creatorProjects.filter(item => item.enabled && item.logo !== '/codetoken-logo.svg')) {
+  assert.match(project.logo, /^\/creator-projects\/[\w-]+\.(webp|svg)$/)
+  files.push(project.logo.slice(1))
 }
+for (const subset of ['cyrillic-ext', 'cyrillic', 'latin-ext', 'latin', 'vietnamese']) {
+  files.push('aster/unbounded-' + subset + '.woff2')
+}
+const publicRoot = new URL('../../public/', import.meta.url)
+for (const path of files) {
+  const original = await readFile(new URL(path, publicRoot))
+  assert.ok(original.equals(await readFile(new URL(path, source))), 'Changed public file: ' + path)
+}
+
+// The Nuxt build owns this namespace. Never classify a hand-authored public file by its name.
+assert.ok(!(await readdir(publicRoot)).includes('_nuxt'), 'Reserved public/_nuxt directory')
+const latest = '_nuxt/builds/latest.json'
+const { id } = JSON.parse(await readFile(new URL(latest, source), 'utf8'))
+assert.match(id, /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/)
+const meta = '_nuxt/builds/meta/' + id + '.json'
+assert.equal(JSON.parse(await readFile(new URL(meta, source), 'utf8')).id, id)
+const hashed = [meta]
+for (const name of await readdir(new URL('_nuxt/', source), { recursive: true })) {
+  const path = '_nuxt/' + name.replaceAll(sep, '/')
+  if (path === latest || path === meta || path === '_nuxt/builds' || path === '_nuxt/builds/meta') continue
+  assert.match(path, /^_nuxt\/(?:[\w-]{8}\.js|[\w-]+\.[\w-]{8}\.css|caveat\.[\w-]{8}\.ttf|observatory\.[\w-]{8}\.webp)$/)
+  hashed.push(path)
+}
+assert.ok(hashed.some(path => path.endsWith('.js')) && hashed.some(path => path.endsWith('.css')))
+files.push(latest, ...hashed.sort())
 
 let signInIncluded = false
 let accountIncluded = false
 let userButtonIncluded = false
 for (const path of files) {
+  assert.ok((await lstat(new URL(path, source))).isFile(), 'Expected a regular file: ' + path)
   const contents = await readFile(new URL(path, source))
-  if (/sk_(live|test)_|CLERK_SECRET_KEY|ct[wl]1_[a-f0-9]{64}/.test(contents.toString('latin1'))) {
-    throw new Error('Possible private credential in ' + path)
+  if (/sk_(live|test)_|CLERK_SECRET_KEY|ct[wl]1_[a-f0-9]{64}|PRIVATE-SYNTHETIC-MARKER|\/dev\/design-system|-----BEGIN [\w ]*PRIVATE KEY-----/.test(contents.toString('latin1'))) {
+    throw new Error('Unexpected private or development content in ' + path)
   }
   if (path.endsWith('.js') && contents.includes('mountSignIn')) signInIncluded = true
   if (path.endsWith('.js') && contents.includes('My Link')) accountIncluded = true
@@ -71,10 +86,38 @@ for (const path of files) {
 }
 assert.ok(signInIncluded && accountIncluded && userButtonIncluded, 'Production build missing Clerk account controls')
 
-await rm(target, { recursive: true, force: true })
-for (const path of files) {
-  const destination = new URL(path, target)
-  await mkdir(new URL('.', destination), { recursive: true })
-  await copyFile(new URL(path, source), destination)
+// Emit disjoint rules. A broad /_nuxt/* immutable rule would also match
+// builds/latest.json, whose URL is stable across releases.
+assert.ok(hashed.length < 100, 'Review static header rules before exceeding the asset rule budget')
+const headers = hashed.map(path => '/' + path + '\n  Cache-Control: public, max-age=31536000, immutable\n').join('')
+  + '/' + latest + '\n  Cache-Control: no-cache\n'
+
+if (!process.argv.includes('--check')) {
+  await rm(target, { recursive: true, force: true })
+  for (const path of files) {
+    const destination = new URL(path, target)
+    await mkdir(new URL('.', destination), { recursive: true })
+    await copyFile(new URL(path, source), destination)
+  }
+  await writeFile(new URL('_headers', target), headers)
 }
-console.log(`Prepared ${config.main} and ${files.length} public files in dist/home for /, ${featuredReportUrl} and ${skillPath}`)
+
+// Check the exact directory Wrangler reads, including when rechecking an existing artifact.
+const actual = []
+for (const name of await readdir(target, { recursive: true })) {
+  const path = name.replaceAll(sep, '/')
+  const entry = await lstat(new URL(path, target))
+  if (entry.isDirectory()) continue
+  assert.ok(entry.isFile(), 'Unexpected link or special file: ' + path)
+  actual.push(path)
+}
+assert.deepEqual(actual.sort(), [...files, '_headers'].sort(), 'Unexpected release inventory')
+assert.ok(await readFile(new URL('_headers', target), 'utf8') === headers, 'Incorrect static header rules')
+for (const path of files) {
+  const bytes = await readFile(new URL(path, target))
+  assert.ok(bytes.equals(await readFile(new URL(path, source))), 'Release bytes differ: ' + path)
+}
+await findPromptChunk([skillDigest, collectorDigest, skillVersion, collectorVersion, skillPath, schemaDigest, specDigest,
+  'Collect Only', 'Full Workflow', 'Upload Only'], target)
+await findPromptChunk(['X-Letter-Confirmed', 'submitLetter', '/api/letter-tasks/', 'Letter task only'], target)
+console.log(`Verified ${config.main} and ${files.length} public files in dist/home for /, ${featuredReportUrl} and ${skillPath}`)

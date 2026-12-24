@@ -102,7 +102,8 @@ async function setup(t: TestContext) {
   const ui = scope.run(() => useLetterPrompt(owner))!
   const requests: string[] = []
   const published = async (product: Product = 'codex') => {
-    const task = await createTask(orm, owner.value!, product)
+    const task = await createTask(orm, owner.value!, product, undefined,
+      f.sql.prepare('SELECT id FROM reports WHERE clerk_user_id=? AND agent=?').get(owner.value!, product)?.id as string | undefined)
     const response = await upload(new Request(wrappedOrigin + '/api/report-tasks/' + task.taskId + '/submit', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + task.submissionToken },
       body: JSON.stringify(synthetic([...syntheticSources[product]], 2, false, 5)),

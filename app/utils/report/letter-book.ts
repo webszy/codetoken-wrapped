@@ -17,7 +17,7 @@ export interface LetterEdition {
   nickname: string
   avatarUrl: string
   letters: CompanionLetter[]
-  owner?: { key: ReportKey, visible: Readonly<Ref<boolean>>, readOnly?: Readonly<Ref<boolean>>, recheck: () => void }
+  owner?: { key: ReportKey, visible: Readonly<Ref<boolean>>, readOnly?: Readonly<Ref<boolean>>, recheck: (status?: number) => void }
   inbox?: { sample: (id: Companion) => CompanionLetter }
 }
 

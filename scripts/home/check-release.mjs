@@ -1,0 +1,116 @@
+// Smoke-test a freshly built release with the pinned CLI and throwaway local bindings.
+import { execFile, spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { cp, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { guardedDeployment } from './release-gate.mjs'
+import { remoteReader, verifyTarget } from './migrate.mjs'
+import { promisify } from 'node:util'
+
+const run = promisify(execFile)
+const host = '127.0.0.1:8796'
+const origin = 'http://' + host
+const cli = 'node_modules/wrangler/bin/wrangler.js'
+const configPath = 'wrangler.home.jsonc'
+const config = JSON.parse(await readFile(configPath, 'utf8'))
+const deploy = process.argv[2] === '--deploy'
+if ((deploy && process.env.npm_lifecycle_event !== 'deploy:home') || process.argv.length !== (deploy ? 3 : 2)) throw new Error('Unexpected arguments')
+const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token, ...localEnv } = process.env
+const checkTarget = () => {
+  verifyTarget(account, config)
+  if (!token || process.env.WRAPPED_WRITES_FROZEN !== 'confirmed') throw new Error('Maintenance window required')
+}
+
+const temp = await mkdtemp(join(tmpdir(), 'wrapped-release-'))
+const envFile = join(temp, 'local.env')
+const packaged = join(temp, 'wrangler.json')
+async function command(args, env = localEnv) {
+  const child = args
+    ? spawn(process.execPath, args, { env, stdio: 'inherit' })
+    : spawn('pnpm run verify:home', { shell: true, env, stdio: 'inherit' })
+  const [code] = await once(child, 'exit')
+  if (code !== 0) throw new Error('Release command failed')
+}
+
+async function verifyBuild() {
+  // Do not pass the production credentials to Nuxt, tests or local Wrangler.
+  await command()
+  await command(['scripts/home/prepare.mjs', '--check'])
+  await mkdir('.wrangler/types', { recursive: true })
+  await command([cli, 'types', '.wrangler/types/wrapped.d.ts', '--config', configPath, '--env-interface', 'WrappedEnv'])
+  for (const target of ['worker', 'server']) {
+    await command(['node_modules/typescript/bin/tsc', '-p', 'scripts/home/tsconfig.' + target + '.json', '--noEmit'])
+  }
+  const out = join(temp, 'bundle')
+  await command([cli, 'deploy', '--dry-run', '--config', configPath, '--outdir', out])
+  if (JSON.stringify(config) !== JSON.stringify(JSON.parse(await readFile(configPath, 'utf8')))) throw new Error('Config changed')
+  // No-bundle mode watches the module root. Keep local D1 state, the
+  // temporary environment, source maps and public assets outside that root.
+  await mkdir(join(temp, 'code'))
+  await copyFile(join(out, 'worker.js'), join(temp, 'code/worker.mjs'))
+  await cp('dist/home', join(temp, 'assets'), { recursive: true })
+  await writeFile(packaged, JSON.stringify({
+    ...config, main: './code/worker.mjs', base_dir: './code', assets: { ...config.assets, directory: './assets' },
+  }))
+  await command([cli, 'deploy', '--dry-run', '--no-bundle', '--config', packaged])
+  await smoke()
+  return packaged
+}
+
+let worker
+async function smoke() {
+  await writeFile(envFile, [
+    'NUXT_PUBLIC_SITE_URL=' + origin,
+    'NUXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_live_' + Buffer.from('clerk.example.test$').toString('base64url'),
+    'NUXT_CLERK_SECRET_KEY=sk_live_synthetic_local_only',
+  ].join('\n'), { mode: 0o600 })
+  worker = spawn(process.execPath, [
+    cli, 'dev', '--no-bundle', '--config', packaged,
+    '--local', '--local-upstream', host, '--env-file', envFile, '--ip', '127.0.0.1',
+    '--port', '8796', '--inspector-port', '9896', '--persist-to', join(temp, 'state'),
+  ], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...localEnv, WRANGLER_SEND_METRICS: 'false' } })
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Local Wrangler startup timed out')), 45000)
+    worker.once('error', reject)
+    worker.once('exit', () => {
+      clearTimeout(timer)
+      reject(new Error('Local Wrangler exited before startup'))
+    })
+    worker.stdout.on('data', (data) => {
+      if (data.includes('Ready on ' + origin)) {
+        clearTimeout(timer)
+        resolve()
+      }
+    })
+  })
+  for (const args of [['scripts/check-skill-http.mjs', origin, '--home'], ['scripts/home/check-cache.mjs']]) {
+    const { stdout } = await run(process.execPath, args, { env: localEnv })
+    process.stdout.write(stdout)
+  }
+}
+
+try {
+  if (deploy) {
+    await guardedDeployment({
+      checkTarget, verifyBuild, read: remoteReader(),
+      publish: file => command([cli, 'deploy', '--no-bundle', '--config', file], process.env),
+    })
+  }
+  else await verifyBuild()
+}
+catch (error) {
+  const reasons = ['MIGRATION_REQUIRED', 'INVALID_HISTORY', 'INVALID_HOME_CONTROL', 'SCHEMA_MISMATCH',
+    'TARGET_MISMATCH', 'INVALID_JOURNAL', 'Maintenance window required', 'Local Wrangler startup timed out',
+    'Local Wrangler exited before startup', 'Config changed', 'Release command failed']
+  console.error('WRAPPED_RELEASE_BLOCKED', reasons.includes(error.message) ? error.message : 'Check verification output')
+  process.exitCode = 1
+}
+finally {
+  if (worker && worker.exitCode === null && worker.signalCode === null) {
+    const exited = once(worker, 'exit')
+    worker.kill()
+    await exited
+  }
+  await rm(temp, { recursive: true, force: true })
+}

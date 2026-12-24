@@ -99,6 +99,7 @@ test('atomic rollback, delayed retry, final failure and late version protection'
   const newer = await task('all')
   sql.exec(readFileSync('scripts/home/drizzle/0004_single_agent_reports.sql', 'utf8'))
   sql.exec(readFileSync('scripts/home/drizzle/0005_report_deletion.sql', 'utf8'))
+  sql.exec(readFileSync('scripts/home/drizzle/0006_deletion_schedule.sql', 'utf8'))
   await post(json)
   sql.exec("CREATE TRIGGER fault BEFORE UPDATE OF current_version ON reports BEGIN SELECT RAISE(ABORT, 'temporary'); END")
   assert.deepEqual(await deliver(), ['retry30'])

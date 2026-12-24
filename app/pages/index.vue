@@ -17,9 +17,13 @@ const brand = config.public.siteName
 const headline = 'Your Year in AI Coding.'
 const words = headline.split(' ')
 const description = `Turn your AI coding journey into a personal ${reportYear} Wrapped worth sharing.`
+const { open: openLogin } = useLoginModal()
+const promptOwner = useState<string | null | undefined>('wrapped-prompt-owner')
+const showSignIn = computed(() => import.meta.dev || promptOwner.value === null)
+
 // Nuxt prerenders on localhost. Keep the public Skill URL in the static HTML.
 const origin = import.meta.prerender ? config.public.siteUrl : useRequestURL().origin
-const selectedAgent = ref<Product>()
+const selectedAgent = ref<Product | undefined>('codex')
 const wrappedPrompt = computed(() => selectedAgent.value ? createWrappedPrompt(origin, selectedAgent.value) : 'Choose an agent to generate your 2026 Wrapped.')
 const agentOptions = products.map(value => ({ value, label: value.charAt(0).toUpperCase() + value.slice(1) }))
 
@@ -106,7 +110,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main>
+  <main class="wrapped-home">
     <section ref="section" class="aster-section antialiased" :class="{ returning }" :aria-label="brand">
       <div class="aster-bg-gradient" aria-hidden="true" />
       <CyberpunkCodeRain class="aster-rain" :agent="selectedAgent" />
@@ -130,7 +134,21 @@ onBeforeUnmount(() => {
           </span>
         </template>
 
-        <p class="aster-summary" data-reveal>{{ description }}</p>
+        <p class="aster-summary" data-reveal>
+          {{ description }}
+          <UButton
+            v-if="showSignIn"
+            variant="link"
+            color="secondary"
+            class="summary-sign-in gap-0.5 p-0 text-secondary-300 hover:text-secondary-100 focus-visible:outline-secondary-300"
+            trailing-icon="i-lucide-arrow-up-right"
+            :ui="{ trailingIcon: 'size-[1em]' }"
+            aria-haspopup="dialog"
+            @click="openLogin()"
+          >
+            <span class="underline decoration-1 decoration-secondary-300/60 underline-offset-4">Sign in</span>
+          </UButton>
+        </p>
         <div class="prompt-actions">
           <URadioGroup
             v-model="selectedAgent"
@@ -156,37 +174,33 @@ onBeforeUnmount(() => {
             data-reveal
           >
             <UIcon name="i-lucide-sparkles" class="size-[18px] shrink-0 text-secondary-300" aria-hidden="true" />
-            View CodeToken's {{ reportYear }} Wrapped
+            Explore @WalterAIBuilder’s Wrapped
             <UIcon name="i-lucide-arrow-up-right" class="report-arrow size-4 shrink-0" aria-hidden="true" />
           </a>
         </div>
       </MarketingHero>
       <CreatorProjectDock />
     </section>
-    <footer class="home-legal">
-      <nav aria-label="Legal" class="flex flex-wrap justify-center gap-x-6">
-        <NuxtLink to="/privacy" no-prefetch>Privacy Policy</NuxtLink>
-        <NuxtLink to="/terms" no-prefetch>Terms of Service</NuxtLink>
-      </nav>
-    </footer>
+    <MarketingLegalLinks />
   </main>
 </template>
 
 <style scoped>
-.home-legal {
-  background: var(--ui-midnight);
-  color: var(--ui-color-neutral-400);
-  font-size: .8125rem;
+.wrapped-home {
+  --bottom-inset: max(env(safe-area-inset-bottom), clamp(12px, 6vh - 22px, 32px));
 }
 
-.home-legal a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
+/* Keep long prompts and short viewports scrollable without a visible page scrollbar. */
+:global(html:has(.wrapped-home)) {
+  scrollbar-width: none;
 }
 
-.home-legal a:hover { color: var(--ui-color-neutral-100); }
-.home-legal a:focus-visible { outline-color: var(--ui-color-secondary-300); }
+@media (max-width: 767px) {
+  .wrapped-home {
+    /* Leave an 8px gap above the fixed 40px legal bar. */
+    --bottom-inset: calc(48px + env(safe-area-inset-bottom));
+  }
+}
 
 .aster-section {
   color: #fff;
@@ -254,7 +268,7 @@ onBeforeUnmount(() => {
 @media (width >= 768px) and (height > 500px),
        (width <= 520px) and (height >= 568px), (height >= 660px) {
   .aster-content {
-    --dock-space: calc(56px + max(env(safe-area-inset-bottom), clamp(12px, 6vh - 22px, 32px)));
+    --dock-space: calc(56px + var(--bottom-inset));
   }
 }
 
@@ -427,7 +441,19 @@ onBeforeUnmount(() => {
   line-height: 1.7;
 }
 
-@media (max-height: 620px) {
+.summary-sign-in {
+  font: inherit;
+  text-shadow: none;
+  white-space: nowrap;
+}
+
+@media (max-width: 390px) {
+  .aster-summary:has(.summary-sign-in) {
+    text-wrap: balance;
+  }
+}
+
+@media (max-height: 620px), (max-width: 767px) and (max-height: 660px) {
   .prompt-actions :deep(.prompt-wrapper) {
     margin-top: 12px;
   }
@@ -444,6 +470,27 @@ onBeforeUnmount(() => {
   .featured-report {
     margin-top: 12px;
   }
+}
+
+@media (max-width: 767px) and (max-height: 740px) {
+  .aster-title {
+    font-size: min(8.5vw, clamp(22px, 12dvh - 46px, 52px));
+    line-height: 1.1;
+  }
+
+  .aster-section :deep(.prompt-privacy) {
+    font-size: .75rem;
+  }
+}
+
+@media (width <= 520px) and (568px <= height <= 620px) {
+  .wrapped-home {
+    --bottom-inset: calc(44px + env(safe-area-inset-bottom));
+  }
+
+  .aster-content { --dock-space: calc(38px + var(--bottom-inset)); }
+  .aster-section :deep(.dock-pill) { height: 32px; }
+  .featured-report { margin-top: 8px; }
 }
 
 @media (max-height: 540px) {

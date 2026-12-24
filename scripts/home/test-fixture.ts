@@ -6,10 +6,10 @@ import { consume } from './consumer.ts'
 import { issue } from './credential.ts'
 import { upload } from './upload.ts'
 
-export async function fixture(t: TestContext, migration = 5, initial: Product | 'all' = 'codex') {
+export async function fixture(t: TestContext, migration = 7, initial: Product | 'all' = 'codex') {
   const sql = new DatabaseSync(':memory:')
   t.after(() => sql.close())
-  for (const name of ['0000_report_tasks', '0001_report_upload', '0002_report_letters', '0003_reliability', '0004_single_agent_reports', '0005_report_deletion']) {
+  for (const name of ['0000_report_tasks', '0001_report_upload', '0002_report_letters', '0003_reliability', '0004_single_agent_reports', '0005_report_deletion', '0006_deletion_schedule', '0007_home_control']) {
     if (Number(name.slice(0, 4)) > migration) break
     sql.exec(readFileSync('scripts/home/drizzle/' + name + '.sql', 'utf8'))
   }

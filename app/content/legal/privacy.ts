@@ -15,7 +15,7 @@ export const privacyPolicy: LegalDocument = {
     'We do not sell your personal data.',
     'We do not use your reports or letters to train AI models.',
     'We use your report data only for CodeToken Wrapped.',
-    'You can request deletion by email.',
+    'You can delete individual reports in My Wrapped or request deletion by email.',
   ],
   sections: [
     {
@@ -113,8 +113,9 @@ export const privacyPolicy: LegalDocument = {
     {
       id: 'data-deletion', title: 'Data Deletion',
       blocks: [
-        { text: ['Email ', legalEmail, ' to request deletion of a report, its history or letters, all of your reports, or your account and associated data. Tell us which data you want us to remove. We may reasonably verify your identity before acting. Please do not send passwords or submission credentials.'] },
-        'When we delete a report, the request covers its historical versions and associated letters. A request to delete an account also covers its associated report data. We may keep information where law requires or permits it for a specific purpose, and removal from backups or third-party systems may take longer than removal from active systems.',
+        'To delete one annual report, open My Wrapped (My 2026), select the report, choose Delete and confirm by choosing Delete Report. Once deletion starts, the report becomes unavailable. We remove its versions and saved AI letters from active application storage in batches. Your other reports and account remain available.',
+        { text: ['To delete all your reports, delete them individually or email ', legalEmail, '. To request deletion of your account and its associated data, including all reports, email the same address. You can also contact us about a specific report, its history or letters. We may verify your identity before acting. Please do not send passwords or submission credentials.'] },
+        'We cannot delete images or other files you have downloaded to your device. Infrastructure backups and third-party systems may retain copies until their applicable retention and deletion processes finish. We may keep information where law requires or permits it for a specific purpose.',
       ],
     },
     {

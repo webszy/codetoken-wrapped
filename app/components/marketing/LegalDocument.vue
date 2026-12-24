@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { legalEmail, legalOrigin, privacyLink, termsLink, type LegalDocument } from '~/content/legal/shared'
+import { legalEmail, legalOrigin, type LegalDocument } from '~/content/legal/shared'
 
 const props = defineProps<{ document: LegalDocument }>()
 const { siteName } = useRuntimeConfig().public
 const home = { label: 'Back to Home', to: '/' }
-const footerLinks = [home, privacyLink, termsLink, legalEmail]
+const footerLinks = [home, legalEmail]
 const title = `${props.document.title} | ${siteName}`
 const canonical = legalOrigin + props.document.path
 const image = `${legalOrigin}/wrapped-og.png`
@@ -154,7 +154,8 @@ onBeforeUnmount(() => {
         </article>
       </div>
     </main>
-    <MarketingSiteFooter :title="siteName" :links="footerLinks" class="legal-footer" />
+    <MarketingSiteFooter :title="siteName" :links="footerLinks" class="legal-footer" nav-label="Contact" />
+    <MarketingLegalLinks class="legal-shortcuts" />
   </div>
 </template>
 
@@ -349,6 +350,20 @@ onBeforeUnmount(() => {
 .privacy-promise ul { display: grid; gap: .43rem; margin-top: 1rem; }
 .privacy-promise li { display: flex; align-items: start; gap: .625rem; }
 .privacy-promise li > :first-child { color: var(--legal-accent); }
+
+@media (min-width: 768px) {
+  .legal-shortcuts {
+    padding-inline: .75rem;
+    border-radius: var(--ui-radius);
+    background: color-mix(in srgb, var(--legal-background) 94%, transparent);
+  }
+}
+
+@media (max-width: 767px) {
+  .legal-footer { padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
+}
+
+.legal-footer :deep(.ds-container) { justify-content: start; }
 .legal-footer :deep(nav) { gap: .25rem 1rem; }
 .legal-footer :deep(a) { display: inline-flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
 
@@ -357,6 +372,8 @@ onBeforeUnmount(() => {
 }
 
 @media (width < 56rem) {
+  .legal-footer :deep(.ds-container) { flex-direction: column; align-items: start; gap: 0; }
+  .legal-footer :deep(nav) { flex-direction: column; align-items: start; }
   .legal-grid { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
   .legal-toc {
     position: static;

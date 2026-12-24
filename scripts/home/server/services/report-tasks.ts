@@ -32,37 +32,45 @@ export async function verifySubmissionToken(db: Database, scope: Scope, token: s
   return !!match
 }
 
-export async function createTask(db: Database, clerkUserId: string, agent: Task['agent'], now = new Date()) {
+export class ReportConflict extends Error {}
+
+export async function createTask(db: Database, clerkUserId: string, agent: Task['agent'], now = new Date(), expectedReportId?: string) {
   if (!isProduct(agent)) throw new Error('INVALID_AGENT')
   const id = crypto.randomUUID()
-  const scope = { id, clerkUserId, year, agent }
-  const { token, tokenHash, expiresAt } = await issue(scope, now)
-  const reportScope = and(eq(reports.clerkUserId, clerkUserId), eq(reports.year, year), eq(reports.agent, agent))
-  const reportId = db.select({ id: reports.id }).from(reports)
-    .where(reportScope)
-  // SQLite needs the literal partial-index predicate to select tasks_active_report_agent.
+  const creating = expectedReportId === undefined
+  const target = expectedReportId ?? crypto.randomUUID()
+  const { token, tokenHash, expiresAt } = await issue({ id, clerkUserId, year, agent }, now)
+  const scope = and(eq(reports.clerkUserId, clerkUserId), eq(reports.year, year), eq(reports.agent, agent),
+    eq(reports.deleting, false), sql`not exists (select 1 from retired_report_ids where report_id=${reports.id})`)
+  const writable = and(scope, eq(reports.id, target))
   const activeSource = and(
-    sql`${tasks.reportId} = (${reportId})`, eq(tasks.agent, agent),
-    sql`${tasks.status} in ('awaiting_upload', 'queued', 'processing')`,
+    eq(tasks.agent, agent), sql`${tasks.status} in ('awaiting_upload', 'queued', 'processing')`,
+    sql`${tasks.reportId} = (${db.select({ id: reports.id }).from(reports).where(creating ? scope : writable)})`,
   )
 
-  // D1 runs the batch atomically. A concurrent loser gets metadata only and
-  // cannot accidentally revoke the credential already returned to the winner.
-  const [, , , [task]] = await db.batch([
-    db.insert(reports).values({
-      id: crypto.randomUUID(), shareId: crypto.randomUUID(), clerkUserId, year, agent, createdAt: now, updatedAt: now,
-    }).onConflictDoNothing({ target: [reports.clerkUserId, reports.year, reports.agent] }),
-    db.update(tasks).set({ status: 'expired', tokenHash: null, updatedAt: now }).where(and(
-      activeSource, eq(tasks.status, 'awaiting_upload'), lte(tasks.expiresAt, now),
-      // A queued delivery can outlive the upload credential. Preserve its reservation.
-      sql`not exists (select 1 from report_submissions where task_id = report_tasks.id)`,
-    )),
-    db.insert(tasks).values({
-      ...scope, reportId: sql`(${reportId})`, tokenHash, expiresAt, createdAt: now, updatedAt: now,
-    }).onConflictDoNothing(),
+  // Only a new UUID can receive a Create write. A duplicate may read active
+  // metadata, never expire or replace an existing task. Regenerate has no INSERT into reports.
+  const begin = creating
+    ? db.insert(reports).values({
+        id: target, shareId: crypto.randomUUID(), clerkUserId, year, agent, createdAt: now, updatedAt: now,
+      }).onConflictDoNothing({ target: [reports.clerkUserId, reports.year, reports.agent] })
+    : db.update(tasks).set({ status: 'expired', tokenHash: null, updatedAt: now }).where(and(
+        activeSource, eq(tasks.status, 'awaiting_upload'), lte(tasks.expiresAt, now),
+        sql`not exists (select 1 from report_submissions where task_id = report_tasks.id)`,
+      ))
+  const timestamp = Math.floor(now.getTime() / 1000)
+  const [, , [task]] = await db.batch([
+    begin,
+    db.insert(tasks).select(db.select({
+      id: sql`${id}`.as('id'), reportId: reports.id, clerkUserId: reports.clerkUserId, year: reports.year,
+      agent: reports.agent, status: sql`'awaiting_upload'`.as('status'), tokenHash: sql`${tokenHash}`.as('token_hash'),
+      recoveryMessageId: sql`null`.as('recovery_message_id'), tokenVersion: sql`1`.as('token_version'),
+      expiresAt: sql`${Math.floor(expiresAt.getTime() / 1000)}`.as('expires_at'),
+      createdAt: sql`${timestamp}`.as('created_at'), updatedAt: sql`${timestamp}`.as('updated_at'),
+    }).from(reports).where(writable)).onConflictDoNothing(),
     db.select(fields).from(tasks).where(activeSource),
   ])
-  if (!task) throw new Error('Task unavailable')
+  if (!task) throw new ReportConflict()
   if (task.status === 'awaiting_upload' && task.expiresAt <= now) task.status = 'expired'
   return task.taskId === id
     ? { ...task, reused: false, submissionToken: token }

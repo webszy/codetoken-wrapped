@@ -24,7 +24,7 @@ function historicalRows(db: DatabaseSync) {
   return tables.map((table) => {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all().map(row => row.name)
       .filter(name => !['legacy_archived', 'report_version'].includes(String(name))
-        && !(table === 'reports' && ['agent', 'deleting', 'latest_task_id'].includes(String(name))) && !(table === 'report_submissions' && name === 'report_id'))
+        && !(table === 'reports' && ['agent', 'deleting', 'latest_task_id', 'delete_due', 'delete_lease', 'delete_started', 'delete_failures'].includes(String(name))) && !(table === 'report_submissions' && name === 'report_id'))
     return db.prepare(`SELECT ${columns.join(',')} FROM ${table} ORDER BY rowid`).all()
   })
 }
@@ -74,6 +74,7 @@ for (const mixed of [false, true]) {
     sql.exec('BEGIN')
     sql.exec(migration)
     sql.exec(readFileSync('scripts/home/drizzle/0005_report_deletion.sql', 'utf8'))
+    sql.exec(readFileSync('scripts/home/drizzle/0006_deletion_schedule.sql', 'utf8'))
     sql.exec('COMMIT')
     assert.equal(await sha256(JSON.stringify(historicalRows(sql))), before)
     assert.deepEqual(historicalRows(sql).map(rows => rows.length), [1, 3, 3, 3, 2, 1])
@@ -96,7 +97,7 @@ for (const mixed of [false, true]) {
     assert.equal(latest?.reportVersion, 10)
     assert.equal(latest?.isCurrent, true)
     assert.equal((await collection(db, 'owner', 'annual', { taskId: currentTask, version: 9 }))?.received, 1)
-    const fresh = await createTask(orm, 'owner', 'codex')
+    const fresh = await createTask(orm, 'owner', 'codex', undefined, mixed ? undefined : 'annual')
     assert.equal(fresh.reportId === 'annual', !mixed)
     const wrongToken = await upload(new Request('https://example.org', { method: 'POST', body: json,
       headers: { Authorization: 'Bearer ' + next.token, 'Content-Type': 'application/json' } }), env, fresh.taskId)
@@ -117,6 +118,7 @@ test('0004 archives mixed task history and empty reports, fences concurrent arch
   sql.exec("INSERT INTO reports(id,clerk_user_id,year,share_id,created_at,updated_at) VALUES ('empty','other',2026,'other-share',0,0)")
   sql.exec(migration)
   sql.exec(readFileSync('scripts/home/drizzle/0005_report_deletion.sql', 'utf8'))
+  sql.exec(readFileSync('scripts/home/drizzle/0006_deletion_schedule.sql', 'utf8'))
   assert.deepEqual((await reportOverviews(f.env.WRAPPED_DB, 'other')).map(r => [r.agent, r.readOnly]), [['legacy', true]])
   const db = drizzle(f.env.WRAPPED_DB)
   const next = await createTask(db, 'owner', 'codex')
@@ -149,6 +151,7 @@ test('0004 verifies the body even when all historical tasks name one product', a
   }
   f.sql.exec(migration)
   f.sql.exec(readFileSync('scripts/home/drizzle/0005_report_deletion.sql', 'utf8'))
+  f.sql.exec(readFileSync('scripts/home/drizzle/0006_deletion_schedule.sql', 'utf8'))
   for (const [owner,,expected] of cases) assert.equal(f.sql.prepare('SELECT agent FROM reports WHERE id=?').get(owner)?.agent, expected)
 })
 
@@ -211,7 +214,7 @@ test('four independently numbered reports fence task credentials, letters, share
   }), env, claudeLetter.taskId!)
   assert.equal(crossed.status, 401)
   assert.equal(sql.prepare('SELECT count(*) AS n FROM report_letters').get()!.n, 0)
-  const codex = await createTask(orm, owner, 'codex')
+  const codex = await createTask(orm, owner, 'codex', undefined, codexReport.reportId)
   assert.equal(codex.reportId, tasks[0]!.reportId)
   assert.equal((await submit(codex.taskId, codex.submissionToken!, synthetic(1, 2, false, 2))).status, 202)
   assert.deepEqual(await deliver(messages.slice(-1)), ['ack'])
@@ -219,9 +222,98 @@ test('four independently numbered reports fence task credentials, letters, share
   assert.deepEqual(refreshed.map(r => [r.reportId, r.shareId]), initial.map(r => [r.reportId, r.shareId]))
   assert.equal(refreshed.find(r => r.agent === 'codex')?.current?.reportVersion, 2)
   assert.deepEqual(refreshed.filter(r => r.agent !== 'codex'), initial.filter(r => r.agent !== 'codex'))
-  const failed = await createTask(orm, owner, 'codex')
+  const failed = await createTask(orm, owner, 'codex', undefined, codexReport.reportId)
   assert.equal((await submit(failed.taskId, failed.submissionToken!, synthetic(1, 2, false, 3))).status, 202)
   assert.deepEqual(await deliver(messages.slice(-1), 1, deadQueue), ['ack'])
   assert.equal((await getTask(orm, owner, failed.taskId))?.status, 'failed')
   assert.deepEqual((await reportOverviews(env.WRAPPED_DB, owner)).map(r => r.current), refreshed.map(r => r.current))
+})
+
+test('one overview finds every archived source even after the latest attempt closes', async (t) => {
+  const f = await fixture(t, 3, 'all')
+  const codex = await f.task('codex')
+  const latest = await f.task('claude')
+  f.sql.prepare('UPDATE report_tasks SET expires_at=1 WHERE id=?').run(f.id)
+  f.sql.prepare("UPDATE report_tasks SET status='queued',token_hash=NULL WHERE id=?").run(codex.id)
+  f.sql.prepare("UPDATE report_tasks SET status='expired',token_hash=NULL WHERE id=?").run(latest.id)
+  f.sql.exec(migration)
+  f.sql.exec(readFileSync('scripts/home/drizzle/0005_report_deletion.sql', 'utf8'))
+  f.sql.exec(readFileSync('scripts/home/drizzle/0006_deletion_schedule.sql', 'utf8'))
+  const db = f.env.WRAPPED_DB
+  let reads = 0
+  const [archive] = await reportOverviews({ prepare(query) {
+    reads++
+    assert.ok(f.sql.prepare('EXPLAIN QUERY PLAN ' + query).all('owner').some(r => String(r.detail).includes('tasks_active_report_agent')))
+    return db.prepare(query)
+  } }, 'owner')
+  assert.equal(reads, 1)
+  assert.deepEqual(archive!.tasks.map(task => [task.agent, task.status, task.credentialExpired]), [
+    ['all', 'awaiting_upload', true], ['codex', 'queued', false],
+  ])
+  const { reissueToken, cancelTask } = await import('./home/server/services/report-tasks.ts')
+  const orm = drizzle(db)
+  assert.equal((await reissueToken(orm, 'owner', f.id, 1)).error, 'LEGACY_READ_ONLY')
+  assert.equal((await cancelTask(orm, 'owner', f.id, 1)).error, 'LEGACY_READ_ONLY')
+  await assert.rejects(createTask(orm, 'owner', 'codex', undefined, 'annual'))
+  assert.deepEqual(await reportOverviews(db, 'other'), [])
+})
+
+test('Legacy lists all five original sources, keeps siblings separate and drops only completed or failed tasks', async (t) => {
+  const f = await fixture(t, 3, 'all')
+  const { sql } = f
+  const codex = await f.task('codex')
+  const grok = await f.task('grok')
+  const claude = await f.task('claude')
+  const latest = await f.task('antigravity')
+  sql.prepare("UPDATE report_tasks SET status='processing',token_hash=NULL WHERE id=?").run(codex.id)
+  sql.prepare("UPDATE report_tasks SET status='queued',token_hash=NULL WHERE id=?").run(claude.id)
+  sql.exec(migration)
+  for (const step of ['0005_report_deletion', '0006_deletion_schedule']) {
+    sql.exec(readFileSync('scripts/home/drizzle/' + step + '.sql', 'utf8'))
+  }
+  const db = f.env.WRAPPED_DB
+  const orm = drizzle(db)
+  const sibling = await createTask(orm, 'owner', 'codex')
+  const list = async () => {
+    let queries = 0
+    const rows = await reportOverviews({ prepare(query) {
+      queries++
+      return db.prepare(query)
+    } }, 'owner')
+    assert.equal(queries, 1)
+    assert.deepEqual(rows.find(r => r.reportId === sibling.reportId)?.tasks,
+      [{ agent: 'codex', taskId: sibling.taskId, status: 'awaiting_upload' }])
+    return rows.find(r => r.agent === 'legacy')
+  }
+  const all = await list()
+  assert.equal(all?.reportId, 'annual')
+  assert.ok(all?.readOnly)
+  assert.deepEqual(all.tasks.map(a => [a.agent, a.taskId, a.status]), [
+    ['all', f.id, 'awaiting_upload'], ['antigravity', latest.id, 'awaiting_upload'],
+    ['claude', claude.id, 'queued'], ['codex', codex.id, 'processing'], ['grok', grok.id, 'awaiting_upload'],
+  ])
+  for (const item of all.tasks) {
+    assert.equal((await getTask(orm, 'owner', item.taskId))?.reportId, all.reportId)
+    assert.ok(!item.canCancel && !item.recoverable && !('submissionToken' in item))
+  }
+  assert.equal(sql.prepare("SELECT latest_task_id FROM reports WHERE id='annual'").get()?.latest_task_id, latest.id)
+  sql.prepare("UPDATE report_tasks SET status='failed',token_hash=NULL WHERE id=?").run(latest.id)
+  assert.deepEqual((await list())?.tasks.map(a => a.taskId), [f.id, claude.id, codex.id, grok.id])
+  assert.equal((await f.post(JSON.stringify(synthetic(5, 2, false, 1)))).status, 202)
+  assert.deepEqual(await f.deliver(), ['ack'])
+  const saved = await list()
+  assert.equal(saved?.current?.taskId, f.id)
+  assert.equal((await reportHistory(db, 'owner', 'annual'))?.versions[0]?.taskId, f.id)
+  assert.deepEqual(saved?.tasks.map(a => a.taskId), [claude.id, codex.id, grok.id])
+  sql.prepare("UPDATE report_tasks SET status='failed' WHERE id IN (?,?)").run(codex.id, claude.id)
+  assert.deepEqual((await list())?.tasks.map(a => a.taskId), [grok.id])
+  const { reissueToken } = await import('./home/server/services/report-tasks.ts')
+  assert.equal((await reissueToken(orm, 'owner', grok.id, 1)).error, 'LEGACY_READ_ONLY')
+  await assert.rejects(createTask(orm, 'owner', 'all'), /INVALID_AGENT/)
+  await assert.rejects(createTask(orm, 'owner', 'codex', undefined, 'annual'))
+  const { deleteReport } = await import('./home/report-deletion.ts')
+  assert.equal((await deleteReport(db, 'owner', 'annual'))?.status, 'deleted')
+  assert.equal(await list(), undefined)
+  assert.equal(await getTask(orm, 'owner', grok.id), undefined)
+  assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(), [])
 })

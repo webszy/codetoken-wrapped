@@ -24,7 +24,7 @@ pnpm exec drizzle-kit check --config scripts/home/drizzle.config.ts
 pnpm exec wrangler d1 info codetoken-wrapped-db --config wrangler.home.jsonc
 pnpm exec wrangler d1 execute WRAPPED_DB --remote --config wrangler.home.jsonc --command "SELECT type, name, sql FROM sqlite_schema"
 pnpm exec wrangler d1 migrations list WRAPPED_DB --remote --config wrangler.home.jsonc
-pnpm exec wrangler d1 migrations apply WRAPPED_DB --remote --config wrangler.home.jsonc
+pnpm db:migrate:home   # 当前流程要求停写确认并自动执行完整性预检，见 07.F.1
 ```
 
 ## 接口清单

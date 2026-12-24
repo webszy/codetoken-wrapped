@@ -122,7 +122,7 @@ export function useReportLetters(owner: Owner, report: Report, collecting: Reado
       }
       if ([401, 403, 404].includes(response.status)) {
         error.value = 'Checking access to this report.'
-        owner.recheck()
+        owner.recheck(response.status)
         return false
       }
       if (response.status !== 200) throw new Error()

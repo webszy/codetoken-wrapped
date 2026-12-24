@@ -105,7 +105,7 @@ for (const viaDLQ of [true, false]) {
       assert.deepEqual(await f.deliver(f.messages, 2, deadQueue), ['ack', 'ack'])
       assert.equal(next.status(), 'failed')
       assert.equal((await f.letters())?.slots[0]?.status, 'failed')
-      assert.equal((await createTask(f.db, 'owner', 'codex')).reused, false)
+      assert.equal((await createTask(f.db, 'owner', 'codex', undefined, 'annual')).reused, false)
       assert.equal((await renewLetterTask(f.d1, 'owner', id, 1)).tokenVersion, 2)
     }
     else {
@@ -155,7 +155,7 @@ test('R2 explicit retirement after failed dispatch admits regenerated JSON under
   assert.equal((await f.send(renewed, changed)).status, 409)
   assert.equal((await cancelTask(f.db, 'owner', f.id, 1)).error, 'TASK_CONFLICT')
   assert.equal((await cancelTask(f.db, 'owner', f.id, 2)).cancelled, true)
-  const next = await createTask(f.db, 'owner', 'codex')
+  const next = await createTask(f.db, 'owner', 'codex', undefined, 'annual')
   assert.notEqual(next.taskId, f.id)
   assert.equal((await f.send(renewed, body)).status, 401)
   assert.equal((await f.send(next, changed)).status, 202)
@@ -278,6 +278,7 @@ test('R5 older intent submits and completes last, higher version cannot displace
   const recent = await f.task('all')
   f.sql.exec(readFileSync('scripts/home/drizzle/0004_single_agent_reports.sql', 'utf8'))
   f.sql.exec(readFileSync('scripts/home/drizzle/0005_report_deletion.sql', 'utf8'))
+  f.sql.exec(readFileSync('scripts/home/drizzle/0006_deletion_schedule.sql', 'utf8'))
   assert.equal((await recent.post(JSON.stringify(synthetic(5, 2, false, 30)))).status, 202)
   assert.equal((await f.post(body)).status, 202)
   assert.deepEqual(await f.deliver(), ['ack', 'ack'])
@@ -310,6 +311,7 @@ test('0003 preserves legacy ready data, same-second order, rotated reservations 
   f.sql.exec(readFileSync('scripts/home/drizzle/0003_reliability.sql', 'utf8'))
   f.sql.exec(readFileSync('scripts/home/drizzle/0004_single_agent_reports.sql', 'utf8'))
   f.sql.exec(readFileSync('scripts/home/drizzle/0005_report_deletion.sql', 'utf8'))
+  f.sql.exec(readFileSync('scripts/home/drizzle/0006_deletion_schedule.sql', 'utf8'))
   const db = ownerDB(f.sql)
   const prior = await getTask(db, 'owner', f.id)
   assert.deepEqual([prior?.version, prior?.intentOrder, prior?.isCurrent], [8, 1, true])

@@ -23,7 +23,8 @@ async function setup(t: TestContext) {
   const owner = 'library-owner'
   const db = f.env.WRAPPED_DB
   const orm = drizzle(db)
-  const create = (agent: 'all' | 'claude' | 'codex' = 'codex', now?: Date) => createTask(orm, owner, agent, now)
+  const create = (agent: 'all' | 'claude' | 'codex' = 'codex', now?: Date) => createTask(orm, owner, agent, now,
+    f.sql.prepare('SELECT id FROM reports WHERE clerk_user_id=? AND agent=?').get(owner, agent)?.id as string | undefined)
   const summary = async (agent: 'legacy' | 'codex' | 'claude' = 'codex') =>
     (await reportOverviews(db, owner)).find(r => r.agent === agent) ?? null
   const changes = () => f.sql.prepare('SELECT total_changes() AS n').get()!.n
@@ -386,12 +387,12 @@ test('another tab deleting the open version locks the reader after the owner sta
     if (previous) Object.defineProperty(globalThis, 'window', previous)
     else Reflect.deleteProperty(globalThis, 'window')
   })
-  const missing = Promise.withResolvers<void>()
+  const missing = Promise.withResolvers<undefined>()
   let reads = 0
   t.mock.method(globalThis, 'fetch', async () => {
     reads++
     const data = await getTask(f.orm, f.owner, book.taskId)
-    if (!data) missing.resolve()
+    if (!data) missing.resolve(undefined)
     return Response.json({ success: !!data, data }, { status: data ? 200 : 404 })
   })
   const scope = effectScope()
@@ -408,4 +409,90 @@ test('another tab deleting the open version locks the reader after the owner sta
   assert.equal(gate.confirmed.value, undefined)
   assert.equal(gate.state.value, 'unavailable')
   assert.equal(reads, 3)
+})
+
+test('overview separates idle, delayed loading, empty, error, retry and refreshing without showing another owner', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  const owner = ref('first')
+  const open = ref(false)
+  const report = { reportId: crypto.randomUUID(), year: 2026, agent: 'legacy', current: null, deleting: false,
+    tasks: ['all', 'codex', 'claude', 'grok', 'antigravity'].map(agent => ({
+      taskId: crypto.randomUUID(), agent, status: 'awaiting_upload', credentialExpired: false,
+    })) }
+  let data: unknown = []
+  let status = 200
+  let delay = 750
+  const signals: AbortSignal[] = []
+  t.mock.method(globalThis, 'fetch', (_url: string, init: RequestInit) => {
+    signals.push(init.signal!)
+    const response = Response.json({ success: status === 200, data }, { status })
+    // Even a transport ignoring abort cannot overwrite a later identity's result.
+    return new Promise(resolve => setTimeout(() => resolve(response), delay))
+  })
+  const ui = scope.run(() => useReportAccess(owner, open))!
+  const tick = async (ms: number) => { t.mock.timers.tick(ms); await flush() }
+  assert.equal(ui.panelState.value, 'idle')
+  open.value = true
+  await tick(749)
+  assert.equal(ui.panelState.value, 'loading')
+  await tick(1)
+  assert.equal(ui.panelState.value, 'empty')
+  open.value = false
+  status = 503
+  open.value = true
+  await tick(750)
+  assert.equal(ui.panelState.value, 'error')
+  delay = 3000
+  status = 200
+  data = [report]
+  const retry = ui.load()
+  await tick(2999)
+  assert.equal(ui.panelState.value, 'loading')
+  await tick(1)
+  await retry
+  assert.equal(ui.panelState.value, 'ready')
+  assert.deepEqual(ui.reports.value, [report])
+  const previous = ui.reports.value
+  status = 503
+  void ui.load()
+  assert.equal(ui.panelState.value, 'refreshing')
+  assert.equal(ui.reports.value, previous)
+  await tick(3000)
+  assert.equal(ui.refreshFailed.value, true)
+  assert.equal(ui.reports.value, previous)
+  status = 200
+  void ui.load()
+  assert.equal(ui.refreshFailed.value, false)
+  await tick(3000)
+  assert.equal(ui.panelState.value, 'ready')
+  void ui.load()
+  const old = signals.at(-1)
+  owner.value = 'second'
+  assert.equal(old?.aborted, true)
+  assert.equal(open.value, false)
+  assert.equal(ui.panelState.value, 'idle')
+  assert.deepEqual(ui.reports.value, [])
+  delay = 750
+  data = []
+  open.value = true
+  await tick(750)
+  await tick(3000)
+  assert.equal(ui.panelState.value, 'empty')
+  assert.deepEqual(ui.reports.value, [])
+  for (const tasks of [[...report.tasks, report.tasks[0]], [report.tasks[0], report.tasks[0]]]) {
+    data = [{ ...report, tasks }]
+    void ui.load()
+    await tick(750)
+    assert.equal(ui.panelState.value, 'error')
+  }
+  data = [report]
+  void ui.load()
+  await tick(750)
+  status = 403
+  void ui.load()
+  await tick(750)
+  assert.equal(ui.panelState.value, 'error')
+  assert.deepEqual(ui.reports.value, [])
 })

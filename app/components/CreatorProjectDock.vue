@@ -30,12 +30,12 @@ watch(open, (expanded, _, onCleanup) => {
 
 <template>
   <div ref="dock" class="creator-dock">
-    <div class="dock-pill glass flex items-center overflow-hidden rounded-full">
+    <div class="dock-pill glass flex items-center rounded-full">
       <a
         :href="codeTokenUrl"
         target="_blank"
         rel="noopener noreferrer"
-        class="flex h-full items-center ps-4 pe-3.5 text-xs"
+        class="flex h-full items-center rounded-s-full ps-4 pe-3.5 text-xs"
       >
         What's CodeToken?<span class="sr-only"> (opens in a new tab)</span>
       </a>
@@ -44,7 +44,7 @@ watch(open, (expanded, _, onCleanup) => {
         type="button"
         color="neutral"
         variant="ghost"
-        class="h-full w-11 justify-center rounded-none p-0 text-inherit"
+        class="relative h-full w-11 justify-center rounded-s-none rounded-e-full p-0 text-inherit"
         :aria-controls="open ? 'creator-projects' : undefined"
         :aria-expanded="open"
         aria-label="More from the creator"
@@ -106,10 +106,13 @@ watch(open, (expanded, _, onCleanup) => {
 
 <style scoped>
 .creator-dock {
+  --panel-gap: 12px;
+  --panel-bg: color-mix(in srgb, var(--ui-color-neutral-950) 84%, transparent);
+  --glass-border: 1px solid rgb(255 255 255 / 16%);
   position: relative;
   z-index: 12;
   width: fit-content;
-  margin: 8px auto max(16px, env(safe-area-inset-bottom));
+  margin: 8px auto max(16px, var(--bottom-inset));
 }
 
 /* Keep a separate row on short screens or when the manual copy fallback is visible. */
@@ -119,18 +122,20 @@ watch(open, (expanded, _, onCleanup) => {
     position: absolute;
     inset-inline: 0;
     margin-block: 0;
-    bottom: max(env(safe-area-inset-bottom), clamp(12px, 6vh - 22px, 32px));
+    bottom: var(--bottom-inset);
   }
 }
 
 .glass {
-  border: 1px solid rgb(255 255 255 / 16%);
+  border: var(--glass-border);
   background: color-mix(in srgb, var(--ui-color-neutral-950) 65%, transparent);
   backdrop-filter: blur(18px) saturate(140%);
   box-shadow: inset 0 1px rgb(255 255 255 / 8%), 0 6px 24px rgb(0 0 0 / 20%);
 }
 
 .dock-pill {
+  position: relative;
+  z-index: 1;
   height: 40px;
   color: rgb(255 255 255 / 78%);
 }
@@ -148,14 +153,41 @@ watch(open, (expanded, _, onCleanup) => {
 
 .project-panel {
   position: absolute;
-  bottom: calc(100% + 12px);
+  bottom: calc(100% + var(--panel-gap));
   left: 50%;
   translate: -50% 0;
   width: min(320px, 100vw - 32px);
   max-height: calc(100dvh - 96px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: color-mix(in srgb, var(--ui-color-neutral-950) 84%, transparent);
+  background: var(--panel-bg);
+}
+
+@media (max-width: 767px) {
+  .project-panel {
+    /* Keep the panel between the account header and the raised dock. */
+    max-height: calc(100dvh - var(--brand-top) - 40px - var(--bottom-inset) - 40px - var(--panel-gap));
+  }
+}
+
+.dock-pill button::after {
+  content: "";
+  position: absolute;
+  top: calc(-1 * var(--panel-gap) - 2px);
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  translate: -50% -50%;
+  rotate: 45deg;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+  background: var(--panel-bg);
+  border: var(--glass-border);
+  pointer-events: none;
+  opacity: 0;
+}
+
+.dock-pill button[aria-expanded="true"]::after {
+  opacity: 1;
 }
 
 .project-panel-wide {
@@ -167,6 +199,14 @@ watch(open, (expanded, _, onCleanup) => {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .dock-pill button::after {
+    transition: opacity 180ms ease, translate 180ms ease;
+  }
+
+  .dock-pill button[aria-expanded="false"]::after {
+    translate: -50% calc(-50% + 10px);
+  }
+
   .dock-panel-enter-active,
   .dock-panel-leave-active {
     transition: opacity 180ms ease, transform 180ms ease;

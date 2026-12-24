@@ -71,7 +71,7 @@ if (home) {
   }
   // The Skill integrity pins and the interactive task controls can be split
   // across bundles. Verify both against the same production build.
-  const controls = await findPromptChunk(['/api/report-tasks', 'submissionToken', 'wrapped:pending-agent'], root)
+  const controls = await findPromptChunk(['/api/report-tasks', 'submissionToken', 'wrapped:collection:', 'Copy Upload Prompt'], root)
   if (controls !== path && controls !== letterPath) await checkAsset(controls)
   console.log('Verified private cache policy, anonymous report and letter denial and task controls')
   if (!html.includes(`href="${featuredReportUrl}"`)) throw new Error('Missing homepage report link')

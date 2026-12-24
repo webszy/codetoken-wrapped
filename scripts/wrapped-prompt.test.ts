@@ -5,10 +5,11 @@ import { drizzle } from 'drizzle-orm/d1'
 import { fixture } from './home/test-fixture.ts'
 import { randomToken } from './home/credential.ts'
 import { cancelTask, createTask, getTask, reissueToken, verifySubmissionToken } from './home/server/services/report-tasks.ts'
+import { useCollectionPrompt } from '../app/composables/useCollectionPrompt.ts'
 import { usePromptTask } from '../app/composables/usePromptTask.ts'
 import { usePromptLogin } from '../app/composables/usePromptLogin.ts'
 import { writePrompt } from '../app/utils/prompt-clipboard.ts'
-import { createTaskPrompt, wrappedOrigin } from '../app/constants/prompt.ts'
+import { createTaskPrompt, createWrappedPrompt, wrappedOrigin } from '../app/constants/prompt.ts'
 import { collectorDigest, skillDigest } from '../app/constants/collector-integrity.ts'
 import { schemaDigest, specDigest } from '../app/constants/collection-integrity.ts'
 import { products, type Product } from '../shared/wrapped/products.ts'
@@ -42,12 +43,12 @@ async function setup(t: TestContext) {
     assert.equal(init.credentials, 'same-origin')
     assert.equal(init.redirect, 'error')
     assert.equal(init.method, payload ? 'POST' : 'GET')
-    assert.deepEqual(Object.keys(payload ?? {}), change ? ['tokenVersion'] : id ? [] : ['agent'])
+    assert.deepEqual(Object.keys(payload ?? {}), change ? ['tokenVersion'] : id ? [] : payload.operation === 'create' ? ['operation', 'agent'] : ['operation', 'agent', 'reportId'])
     assert.ok(url.startsWith('/api/report-tasks') && !url.includes('?') && !url.includes('ctw1_'))
     const user = owner.value!
     const data = change === 'reissue' ? await reissueToken(db, user, id!, payload.tokenVersion)
       : change === 'cancel' ? await cancelTask(db, user, id!, payload.tokenVersion)
-        : id ? await getTask(db, user, id) : await createTask(db, user, payload.agent)
+        : id ? await getTask(db, user, id) : await createTask(db, user, payload.agent, undefined, payload.reportId)
     if (!data || data.error) return Response.json({}, { status: 409 })
     last = data.taskId
     const status = 'reused' in data && !data.reused ? 201 : 200
@@ -335,4 +336,161 @@ test('malformed, expired or mismatched tickets cannot inject instructions', () =
     assert.throws(() => createTaskPrompt('codex', { ...ticket, ...invalid }))
   }
   assert.throws(() => createTaskPrompt('grok', ticket))
+})
+
+test('a stale regeneration stays bound on conflict and retry, even after deletion', async (t) => {
+  const { state } = await setup(t)
+  const reportId = crypto.randomUUID()
+  const requests: unknown[] = []
+  replace(t, globalThis, 'fetch', async (_: string, init: RequestInit) => {
+    requests.push(JSON.parse(String(init.body)))
+    return Response.json({}, { status: 409 })
+  })
+  state.selectReport(reportId)
+  await state.prepare()
+  await state.prepare()
+  assert.deepEqual(requests, Array(2).fill({ operation: 'regenerate', agent: 'codex', reportId }))
+  assert.equal(state.text.value, '')
+})
+
+test('guest copy, tab refresh and login only offer upload for the copied product, with explicit full fallback', async (t) => {
+  const { state, agent, owner, calls, id, sql } = await setup(t)
+  const records = new Map<string, string>()
+  replace(t, globalThis, 'sessionStorage', {
+    getItem: (key: string) => records.get(key) ?? null,
+    setItem: (key: string, value: string) => records.set(key, value),
+  })
+  let copied = ''
+  let deny = true
+  replace(t, globalThis, 'ClipboardItem', undefined)
+  replace(t, navigator, 'clipboard', { writeText: async (text: string) => {
+    if (deny) throw Error('Denied')
+    copied = text
+  } })
+  owner.value = null
+  agent.value = 'grok'
+  let flow = useCollectionPrompt(agent, owner)
+  const copy = (full = false) => flow.copyPrompt(createWrappedPrompt(wrappedOrigin, agent.value!),
+    workflow => state.prepare(state.decision.value?.action, workflow),
+    async () => true, new AbortController().signal, full)
+  const taskCount = () => sql.prepare('SELECT COUNT(*) AS n FROM report_tasks').get()!.n
+  const before = taskCount()
+  assert.equal(flow.label.value, 'Copy Prompt')
+  await assert.rejects(copy(), /Denied/)
+  assert.equal(records.size, 0)
+  deny = false
+  assert.equal(await copy(), true)
+  assert.match(copied, /Collect Only/)
+  assert.match(copied, /--agent grok-cli/)
+  assert.doesNotMatch(copied, /ctw1_|Submission credential|Task ID|\/api\/|submitApproved/)
+  const stored = [...records.values()]
+  assert.equal(stored.length, 1)
+  const record = JSON.parse(stored[0]!)
+  assert.deepEqual(record, { agent: 'grok', year: 2026, copiedAt: record.copiedAt })
+  assert.ok(Number.isSafeInteger(record.copiedAt))
+  owner.value = 'synthetic'
+  assert.equal(flow.label.value, 'Copy Upload Prompt')
+  agent.value = 'codex'
+  flow = useCollectionPrompt(agent, owner)
+  flow.restoreCollections()
+  assert.equal(agent.value, 'grok')
+  assert.equal(flow.mode.value, 'upload')
+  assert.deepEqual(calls, [])
+  assert.equal(taskCount(), before)
+  assert.equal(await copy(), true)
+  assert.deepEqual(calls, ['create'])
+  const short = copied
+  assert.match(short, /Upload Only/)
+  assert.ok(short.includes(id()) && short.includes(skillDigest))
+  assert.doesNotMatch(short, /--agent|wrapped\.mjs|Script Mode|Agent Mode/)
+  const token = short.match(/ctw1_[a-f0-9]{64}/)![0]
+  assert.equal(await copy(true), true)
+  assert.match(copied, /Full Workflow/)
+  assert.ok(copied.includes(token))
+  assert.equal(await copy(), true)
+  assert.equal(copied, short)
+  assert.deepEqual(calls, ['create', 'read', 'read'])
+  owner.value = 'different'
+  assert.equal(state.text.value, '')
+  assert.equal(state.taskId(), undefined)
+  assert.equal(await copy(), true)
+  assert.ok(!copied.includes(token))
+  agent.value = 'claude'
+  assert.equal(state.text.value, '')
+  assert.equal(flow.label.value, 'Copy Prompt')
+  assert.equal(await copy(), true)
+  assert.match(copied, /Full Workflow/)
+  assert.match(copied, /--agent claude-code/)
+  assert.deepEqual([...records.values()], stored)
+  agent.value = 'grok'
+  assert.equal(flow.mode.value, 'upload')
+  records.clear()
+  flow = useCollectionPrompt(agent, owner)
+  flow.restoreCollections()
+  assert.equal(flow.mode.value, 'full')
+})
+
+test('tab hints reject mismatched products, old years, invalid time and interrupted copies', async (t) => {
+  const { agent, owner, calls } = await setup(t)
+  replace(t, globalThis, 'sessionStorage', {
+    getItem: (key: string) => {
+      const product = key.split(':').at(-1)
+      if (product === 'codex') return '{'
+      return JSON.stringify({ agent: product === 'grok' ? 'codex' : product,
+        year: product === 'claude' ? 2025 : 2026, copiedAt: product === 'antigravity' ? -1 : Date.now() })
+    },
+    setItem: () => assert.fail('unexpected write'),
+  })
+  const flow = useCollectionPrompt(agent, owner)
+  flow.restoreCollections()
+  for (const product of products) {
+    agent.value = product
+    assert.equal(flow.mode.value, 'full')
+  }
+  owner.value = null
+  replace(t, globalThis, 'ClipboardItem', undefined)
+  replace(t, navigator, 'clipboard', { writeText: async () => assert.fail('unexpected copy') })
+  const written = await flow.copyPrompt(createWrappedPrompt(wrappedOrigin, agent.value!), async () => assert.fail(),
+    async () => { owner.value = 'another'; return true }, new AbortController().signal)
+  assert.equal(written, false)
+  assert.equal(flow.mode.value, 'full')
+  assert.deepEqual(calls, [])
+})
+
+test('mixed client versions offer recovery without silently changing operation or reissuing', async (t) => {
+  const { state } = await setup(t)
+  const target = crypto.randomUUID()
+  state.selectReport(target)
+  const calls: unknown[] = []
+  let code = 'INVALID_REQUEST'
+  replace(t, globalThis, 'fetch', async (_: string, init: RequestInit) => {
+    calls.push(JSON.parse(String(init.body)))
+    const update = code === 'CLIENT_UPDATE_REQUIRED'
+    return Response.json({ success: false, data: null, code: update ? 'INVALID_REQUEST' : code },
+      { status: 400, headers: update ? { 'X-Wrapped-Recovery': code } : {} })
+  })
+  for (code of ['INVALID_REQUEST', 'CLIENT_UPDATE_REQUIRED', 'OTHER']) {
+    assert.equal(await state.prepare(), undefined)
+    assert.equal(state.text.value, '')
+    assert.equal(state.decision.value, undefined)
+    assert.equal(state.notice.value.includes('Refresh this page'), code !== 'OTHER')
+    assert.equal(state.notice.value.includes('has been updated'), code === 'CLIENT_UPDATE_REQUIRED')
+  }
+  assert.deepEqual(calls, Array(3).fill({ operation: 'regenerate', agent: 'codex', reportId: target }))
+})
+
+test('fresh prompts preserve local JSON across Skill digest changes and require new review', () => {
+  for (const agent of products) {
+    const ticket = { taskId: crypto.randomUUID(), submissionToken: 'ctw1_' + randomToken(), agent, year: 2026,
+      expiresAt: new Date(Date.now() + 60000).toISOString() }
+    const upload = createTaskPrompt(agent, ticket, 'upload')
+    assert.ok(upload.length < 1100)
+    assert.match(upload, /On mismatch or expiry stop, keep JSON private/)
+    assert.match(upload, /fresh explicit approval/)
+    assert.doesNotMatch(upload, /wrapped\.mjs|--agent/)
+    for (const prompt of [upload, createTaskPrompt(agent, ticket), createWrappedPrompt(wrappedOrigin, agent)]) {
+      assert.ok(prompt.includes(skillDigest))
+      assert.match(prompt, /refresh CodeToken Wrapped/)
+    }
+  }
 })

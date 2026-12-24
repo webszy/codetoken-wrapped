@@ -1,5 +1,5 @@
 {
   "extends": "../collector/tsconfig.json",
   "compilerOptions": { "types": [], "lib": ["ESNext"] },
-  "include": ["worker.ts", "nitro.d.ts", "../../.wrangler/types/wrapped.d.ts"]
+  "include": ["worker.ts", "server/services/report-tasks.ts", "server/services/report-access.ts", "nitro.d.ts", "../../.wrangler/types/wrapped.d.ts"]
 }

@@ -428,6 +428,15 @@
   transform: translateY(-2px);
 }
 
+@media (min-aspect-ratio: 1/1) {
+  .notice.reconnecting {
+    top: max(1svh, env(safe-area-inset-top));
+    bottom: auto;
+    z-index: 9;
+    font-size: 12px;
+  }
+}
+
 .notice {
   position: absolute;
   bottom: 1.7svh;

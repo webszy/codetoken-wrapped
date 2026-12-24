@@ -24,6 +24,9 @@ export default defineNuxtConfig({
       if (process.env.NODE_ENV === 'production') removeDevOnlyPages(pages)
     },
   },
+  // Nuxt externalizes shared/ in its SSR build. Keep those paths absolute
+  // until Nitro bundles them from the project, outside Vite's cache directory.
+  vite: { build: { rolldownOptions: { makeAbsoluteExternalsRelative: false } } },
   nitro: { preset: 'cloudflare-module' },
   runtimeConfig: {
     creemPaymentEnabled,
@@ -49,6 +52,7 @@ export default defineNuxtConfig({
         'lucide:x', 'lucide:lock-keyhole', 'lucide:sparkles', 'lucide:arrow-up-right', 'lucide:chevron-down',
         'lucide:eye', 'lucide:heart', 'lucide:share-2', 'lucide:link-2-off', 'lucide:loader-circle', 'lucide:circle-alert', 'lucide:check',
         'lucide:shield-check', 'lucide:messages-square', 'lucide:file-code-2', 'lucide:key-round',
+        'lucide:laptop', 'lucide:lock', 'lucide:chart-column',
       ],
     },
   },

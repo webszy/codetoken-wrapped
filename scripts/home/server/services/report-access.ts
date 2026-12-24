@@ -14,6 +14,7 @@ interface OverviewRow {
   totalTokens: number | null
   activeDays: number | null
   archived: number
+  legacyTasks: string | null
   agent: Agent
   status: 'awaiting_upload' | 'expired' | 'queued' | 'processing' | 'failed'
 }
@@ -23,6 +24,13 @@ interface OverviewRow {
 // still belong to an awaiting_upload task that is eligible for reissue.
 export async function reportOverviews(db: LetterDB, owner: string) {
   const { results } = await db.prepare(`SELECT r.id AS reportId, r.agent AS reportAgent, (r.agent='legacy') AS archived,
+      CASE WHEN r.agent='legacy' AND r.deleting=0 THEN (
+        SELECT json_group_array(json_object('taskId',id,'agent',agent,'status',status,'expired',expired))
+        FROM (SELECT id,agent,status,expires_at<=unixepoch() AS expired
+          FROM report_tasks INDEXED BY tasks_active_report_agent
+          WHERE report_id=r.id AND status IN ('awaiting_upload','queued','processing')
+          ORDER BY agent LIMIT 5)
+      ) END AS legacyTasks,
       r.deleting,r.share_id AS shareId, current.id AS currentTask,r.current_version AS currentVersion,
       s.report_version AS reportVersion,json_extract(s.report_json,'$.summary.tokens.totalTokens') AS totalTokens,
       json_extract(s.report_json,'$.activity.activeDays') AS activeDays,a.id AS taskId,a.agent,
@@ -36,12 +44,18 @@ export async function reportOverviews(db: LetterDB, owner: string) {
 }
 
 function overview(row: OverviewRow) {
+  // The partial unique index permits at most one active task for each of
+  // All + four products. A terminal latest attempt cannot mask this set.
+  const active: { taskId: string, agent: Agent, status: OverviewRow['status'], expired: number }[] =
+    row.legacyTasks ? JSON.parse(row.legacyTasks) : []
   return {
     reportId: row.reportId, agent: row.reportAgent, readOnly: !!row.archived,
     deleting: !!row.deleting, totalTokens: row.totalTokens, activeDays: row.activeDays,
     year: 2026, shareId: row.shareId, path: '/r/' + row.shareId,
     current: row.currentTask && row.currentVersion ? { taskId: row.currentTask, version: row.currentVersion, reportVersion: row.reportVersion } : null,
-    tasks: row.taskId ? [{ taskId: row.taskId, agent: row.agent, status: row.status }] : [],
+    tasks: row.archived ? active.map(({ expired, ...task }) => ({
+      ...task, credentialExpired: !!expired, canCancel: false, recoverable: false,
+    })) : row.taskId ? [{ taskId: row.taskId, agent: row.agent, status: row.status }] : [],
   }
 }
 

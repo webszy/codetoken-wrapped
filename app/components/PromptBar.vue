@@ -3,21 +3,50 @@ import { writePrompt } from '~/utils/prompt-clipboard'
 import { privateReportPath, taskLabels, useReportAccess, type Attempt, type Overview } from '~/composables/useReportAccess'
 import { isProduct, products, type Product } from '../../shared/wrapped/products.ts'
 import type { RainAgent } from '~/constants/rain-content'
-import { reportYear, skillPath, wrappedOrigin } from '~/constants/prompt'
+import { promptLabel, reportYear, skillPath, wrappedOrigin } from '~/constants/prompt'
 import { letterNames } from '~/constants/letter-prompt'
 import { promptPrivacy } from '~/constants/prompt-privacy'
 
 const props = defineProps<{ prompt: string }>()
 const skillSource = wrappedOrigin + skillPath
 const resourceButtonClass = 'source-button justify-center rounded-full text-neutral-200 hover:bg-neutral-50/10 hover:text-neutral-50 focus-visible:outline-secondary-200'
+const privacyActionClass = 'min-h-11 grow justify-center rounded-full bg-neutral-50 px-2.5 font-semibold text-neutral-950 hover:bg-secondary-100 active:bg-secondary-200 focus-visible:outline-secondary-200 focus-visible:outline-offset-3 sm:px-4'
+const privacyModalUi = {
+  overlay: 'z-50 overscroll-contain bg-neutral-950/60 backdrop-blur-sm motion-reduce:animate-none!',
+  content: 'max-w-[30rem] divide-y-0 rounded-3xl bg-neutral-950/85 bg-linear-to-b from-secondary-200/10 to-transparent ring-neutral-50/15 shadow-2xl backdrop-blur-2xl motion-reduce:animate-none!',
+  header: 'p-5 pb-0 max-[360px]:p-4 max-[360px]:pb-0 sm:p-7 sm:pb-0',
+  title: 'text-neutral-50 font-medium',
+  description: 'mt-2 text-sm text-neutral-300 min-[360px]:text-[0.9375rem] min-[360px]:leading-relaxed',
+  close: 'top-3 end-3 size-10 justify-center rounded-full text-neutral-400 hover:bg-neutral-50/10 hover:text-neutral-50 focus-visible:outline-secondary-200',
+  body: 'space-y-5 p-5 text-sm text-neutral-300 max-[360px]:space-y-4 max-[360px]:p-4 min-[360px]:text-[0.9375rem] min-[360px]:leading-relaxed sm:px-7 sm:py-6',
+  footer: 'flex-col-reverse flex-wrap items-stretch gap-2 px-5 pt-0 pb-5 max-[360px]:px-4 max-[360px]:pb-4 min-[440px]:flex-row min-[440px]:gap-3 sm:px-7 sm:pb-7',
+}
+
+const copyConsentUi = {
+  ...privacyModalUi,
+  header: 'min-h-0 p-4 pb-0 pe-12 sm:p-6 sm:pb-0 sm:pe-14',
+  title: 'flex items-center gap-2.5 text-neutral-50',
+  body: 'space-y-3 p-4 pb-3 text-sm leading-5 text-neutral-300 sm:px-6 sm:pt-5 sm:pb-4',
+  footer: 'flex-wrap gap-2 p-4 pt-0 max-[360px]:gap-1 max-[360px]:[&>button]:text-[13px] sm:p-6 sm:pt-0',
+}
+
 const agent = defineModel<Product>('agent')
 const development = import.meta.dev
 const owner = useState<string | null | undefined>('wrapped-prompt-owner')
-const { isOpen, open: openLogin } = useLoginModal()
-const { text, busy, decision, notice, prepare, restore, reset, checkExpiry, taskId } = usePromptTask(agent, owner)
+const { mode, label, restoreCollections, copyPrompt } = useCollectionPrompt(agent, owner)
+const local = computed(() => mode.value === 'collect')
+const forceFull = ref(false)
+const workflow = computed(() => mode.value === 'upload' && forceFull.value ? 'full' : mode.value)
+const { text, busy, decision, notice, prepare, restore, reset, selectReport, checkExpiry, taskId } = usePromptTask(agent, owner)
 const reportsOpen = useState('wrapped-reports-open', () => false)
 const access = useReportAccess(owner, reportsOpen)
-const { reports, history, listing, selected, removing, state: accessState } = access
+const { reports, history, listing, selected, removing, panelState, refreshFailed } = access
+const refreshing = computed(() => panelState.value === 'refreshing')
+const accessState = computed(() => {
+  if (panelState.value === 'loading') return 'loading'
+  if (panelState.value === 'error') return 'error'
+  return 'ready'
+})
 const deleteTarget = shallowRef<Overview>()
 const sourceName = (value: RainAgent) => value === 'all' ? 'All' : letterNames[value]
 const reportName = (value: Overview['agent']) => value === 'legacy' ? 'Legacy Wrapped' : letterNames[value] + ' Wrapped'
@@ -40,7 +69,7 @@ function confirmDelete() {
   void access.remove(target.reportId)
 }
 
-async function manage(selected: Overview['agent'], attempt?: Attempt) {
+async function manage(selected: Overview['agent'], reportId?: string, attempt?: Attempt) {
   if (!owner.value || busy.value || state.value === 'copying') return
   if (!isProduct(selected)) return
   const account = owner.value
@@ -50,7 +79,7 @@ async function manage(selected: Overview['agent'], attempt?: Attempt) {
   if (owner.value !== account) return
   showConsent()
   if (attempt) await restore(attempt.taskId)
-  else reset()
+  else selectReport(reportId)
 }
 
 const envelopeUrl = computed(() => {
@@ -86,13 +115,21 @@ async function copyLetter(...args: Parameters<typeof letters.prepare> | []) {
   if (letterMode.value) letterCopy.value = !letterText.value ? 'idle' : written ? 'success' : 'error'
 }
 
-const displayed = computed(() => text.value || props.prompt)
+const displayed = computed(() => {
+  if (!agent.value || local.value) return props.prompt
+  if (text.value) return text.value
+  return mode.value === 'upload'
+    ? `Review my existing ${reportYear} ${letterNames[agent.value]} report before uploading it.`
+    : promptLabel(agent.value) + ' Review my stats before uploading.'
+})
 const cancelling = ref(false)
+const isCopyConsent = computed(() => !letterMode.value && !decision.value && !cancelling.value)
+const showLetterPrompts = computed(() => !development && owner.value && !cancelling.value)
 const confirmLabel = computed(() => {
   if (cancelling.value) return 'Cancel task'
   if (decision.value?.action === 'reissue') return 'Reissue & Copy Prompt'
   if (decision.value?.action === 'create') return 'Start new task & copy'
-  return 'I understand & Copy Prompt'
+  return workflow.value === 'upload' ? 'Agree & Copy Upload Prompt' : 'Agree & Copy Prompt'
 })
 const expanded = ref(false)
 const firstLine = computed(() => displayed.value.split('\n', 1)[0])
@@ -157,14 +194,13 @@ function showConsent() {
   decision.value = undefined
   notice.value = ''
   cancelling.value = false
+  forceFull.value = false
   privacyOpen.value = true
 }
 
-const login = development ? undefined : usePromptLogin(agent, owner, isOpen, () => openLogin(), showConsent)
-
 function setPrivacyOpen(open: boolean) {
   if (state.value === 'copying') return
-  if (open) (login?.begin ?? showConsent)()
+  if (open) showConsent()
   else {
     closeLetters()
     privacyOpen.value = false
@@ -173,7 +209,7 @@ function setPrivacyOpen(open: boolean) {
 
 async function confirmCopy() {
   const element = content.value
-  if (!element || !privacyOpen.value || state.value === 'copying') return
+  if (!agent.value || !element || !privacyOpen.value || state.value === 'copying') return
   clearTimeout(resetTimer)
   const copy = new AbortController()
   activeCopy = copy
@@ -185,12 +221,10 @@ async function confirmCopy() {
       cancelling.value = false
       return
     }
-    const written = await writePrompt(async () => {
-      const prompt = development ? props.prompt : await prepare(decision.value?.action)
-      if (!prompt || copy.signal.aborted) return
+    const written = await copyPrompt(props.prompt, requested => prepare(decision.value?.action, requested), async (prompt) => {
       privacyOpen.value = false
       await nextTick()
-      if (copy.signal.aborted) return
+      if (copy.signal.aborted) return false
       const atEnd = element.scrollHeight - element.clientHeight - element.scrollTop <= 1
       if (expanded.value && !atEnd && typeof ClipboardItem !== 'undefined'
         && typeof navigator.clipboard?.write === 'function' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -198,11 +232,11 @@ async function confirmCopy() {
       }
       else if (expanded.value) element.scrollTop = element.scrollHeight
       checkExpiry()
-      if (copy.signal.aborted || prompt !== displayed.value) return
+      if (copy.signal.aborted || prompt !== displayed.value) return false
       prepared = true
-      return prompt
-    })
-    if (copy.signal.aborted || !prepared || (!development && !text.value)) return
+      return true
+    }, copy.signal, forceFull.value)
+    if (copy.signal.aborted || !prepared || (!local.value && !text.value)) return
     if (!written) throw new Error('CLIPBOARD_DENIED')
     state.value = 'success'
     resetTimer = setTimeout(() => { state.value = 'idle' }, 2000)
@@ -228,7 +262,7 @@ watch(text, (value) => {
   if (!value && state.value !== 'copying') state.value = 'idle'
 })
 onMounted(() => {
-  login?.restore()
+  restoreCollections()
   window.addEventListener('pagehide', discard)
   window.addEventListener('focus', checkExpiry)
   window.addEventListener('focus', letters.checkExpiry)
@@ -255,7 +289,7 @@ onBeforeUnmount(() => {
         <div class="prompt-rim" aria-hidden="true" />
         <div class="prompt-sheen" aria-hidden="true" />
         <span v-if="!expanded" class="prompt-preview">{{ firstLine }}</span>
-        <span v-else class="prompt-heading" aria-hidden="true">{{ text || development ? 'Full prompt' : 'Prompt preview' }}</span>
+        <span v-else class="prompt-heading" aria-hidden="true">{{ text || local ? 'Full prompt' : 'Prompt preview' }}</span>
         <UButton
           type="button"
           variant="ghost"
@@ -297,17 +331,8 @@ onBeforeUnmount(() => {
         scrollable
         :description="letterMode
           ? 'The selected agent can write one optional, private letter for this version. Approve both sentences before sending them.'
-          : 'CodeToken Wrapped collects and analyzes your AI coding history locally on your device. This includes parsing, cleaning, and aggregating usage data.'"
-        :ui="{
-          overlay: 'z-50 overscroll-contain bg-neutral-950/60 backdrop-blur-sm motion-reduce:animate-none!',
-          content: 'max-w-[30rem] divide-y-0 rounded-3xl bg-neutral-950/85 bg-linear-to-b from-secondary-200/10 to-transparent ring-neutral-50/15 shadow-2xl backdrop-blur-2xl motion-reduce:animate-none!',
-          header: 'p-5 pb-0 max-[360px]:p-4 max-[360px]:pb-0 sm:p-7 sm:pb-0',
-          title: 'text-neutral-50 font-medium',
-          description: 'mt-2 text-sm text-neutral-300 min-[360px]:text-[0.9375rem] min-[360px]:leading-relaxed',
-          close: 'top-3 end-3 size-10 justify-center rounded-full text-neutral-400 hover:bg-neutral-50/10 hover:text-neutral-50 focus-visible:outline-secondary-200',
-          body: 'space-y-5 p-5 text-sm text-neutral-300 max-[360px]:space-y-4 max-[360px]:p-4 min-[360px]:text-[0.9375rem] min-[360px]:leading-relaxed sm:px-7 sm:py-6',
-          footer: 'flex-col-reverse flex-wrap items-stretch gap-2 px-5 pt-0 pb-5 max-[360px]:px-4 max-[360px]:pb-4 min-[440px]:flex-row min-[440px]:gap-3 sm:px-7 sm:pb-7',
-        }"
+          : undefined"
+        :ui="isCopyConsent ? copyConsentUi : privacyModalUi"
         @update:open="setPrivacyOpen"
       >
         <UButton
@@ -324,12 +349,12 @@ onBeforeUnmount(() => {
               aria-hidden="true"
             />
           </Transition>
-          <span class="copy-label">{{ state === 'success' ? 'Copied' : 'Copy Prompt' }}</span>
+          <span class="copy-label">{{ state === 'success' ? 'Copied' : label }}</span>
         </UButton>
 
         <template #title>
-          <span class="privacy-shield" aria-hidden="true">
-            <UIcon name="i-lucide-shield-check" class="size-7" />
+          <span class="privacy-shield" :class="{ 'consent-shield': isCopyConsent }" aria-hidden="true">
+            <UIcon name="i-lucide-shield-check" :class="isCopyConsent ? 'size-5' : 'size-7'" />
           </span>
           <span class="privacy-title">{{ letterMode ? 'Letter Prompts' : 'Your data stays yours.' }}</span>
         </template>
@@ -389,37 +414,29 @@ onBeforeUnmount(() => {
                 Your saved report will stay available.
               </p>
               <p v-else-if="decision" role="status">{{ decision.description }}</p>
-              <p v-else-if="!development">
-                Continue to create or reuse a private 2026 task for {{ agent }}.
-                The prompt includes a 30-minute submission credential. Share it only with your trusted agent.
-                Your current report stays available.
-              </p>
             </UiAsyncState>
-            <section v-if="!decision && !cancelling">
-              <h3 class="font-semibold text-neutral-50">Excluded from statistics submissions</h3>
-              <ul class="mt-2.5 space-y-2">
-                <li v-for="item in promptPrivacy.localItems" :key="item.label" class="flex gap-3">
-                  <UIcon :name="item.icon" class="mt-0.5 size-[18px] shrink-0 text-secondary-200" aria-hidden="true" />
-                  {{ item.label }}
+            <template v-if="isCopyConsent">
+              <ul class="space-y-3 sm:space-y-4">
+                <li v-for="item in promptPrivacy.consentItems(workflow)" :key="item.title" class="flex gap-3">
+                  <UIcon :name="item.icon" class="mt-0.5 size-[18px] shrink-0 text-secondary-300" aria-hidden="true" />
+                  <div>
+                    <h3 class="font-semibold text-neutral-50">{{ item.title }}</h3>
+                    <p class="mt-0.5 text-[13px] sm:text-sm">{{ item.description }}</p>
+                  </div>
                 </li>
               </ul>
-            </section>
-            <section v-if="!decision && !cancelling" class="border-t border-neutral-50/10 pt-5">
-              <h3 class="font-semibold text-neutral-50">What gets uploaded:</h3>
-              <p v-for="paragraph in promptPrivacy.uploadNotice" :key="paragraph" class="mt-1">
-                {{ paragraph }}
+              <div v-if="mode === 'upload'" class="text-sm">
+                <p>{{ forceFull ? 'Collect fresh stats and review them before upload.' : 'Paste this in the same conversation as your local report. Missing the file?' }}</p>
+                <UButton variant="link" class="px-0" :disabled="busy || state === 'copying'" @click="forceFull = !forceFull">
+                  {{ forceFull ? 'Use existing report' : 'Collect again with Full Workflow' }}
+                </UButton>
+              </div>
+              <p v-if="!local" class="text-xs leading-relaxed">
+                This prompt includes a 30-minute submission credential. Share it only with your trusted agent.
               </p>
-              <NuxtLink
-                to="/privacy"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="mt-2 inline-flex min-h-8 items-center text-secondary-200 underline underline-offset-4"
-                no-prefetch
-              >
-                Privacy Policy<span class="sr-only"> (opens in a new tab)</span>
-              </NuxtLink>
-            </section>
-            <UButton v-if="!development && owner && !cancelling" :disabled="busy || state === 'copying'" variant="link" @click="openLetters">
+              <p class="text-xs leading-relaxed text-neutral-400 italic">Your coding agent's data handling depends on its provider and settings.</p>
+            </template>
+            <UButton v-if="showLetterPrompts" :disabled="busy || state === 'copying'" variant="link" @click="openLetters">
               Letter Prompts
             </UButton>
           </template>
@@ -429,7 +446,8 @@ onBeforeUnmount(() => {
             type="button"
             color="neutral"
             variant="ghost"
-            class="min-h-11 justify-center rounded-full px-5 text-neutral-200 hover:bg-neutral-50/10 focus-visible:outline-secondary-200 min-[440px]:flex-1"
+            class="min-h-11 justify-center rounded-full hover:bg-neutral-50/10 focus-visible:outline-secondary-200"
+            :class="isCopyConsent ? 'px-2 text-neutral-400 hover:text-neutral-100 sm:px-5' : 'px-5 text-neutral-200 min-[440px]:flex-1'"
             :disabled="state === 'copying'"
             @click="close"
           >
@@ -448,25 +466,67 @@ onBeforeUnmount(() => {
             color="neutral"
             :icon="cancelling ? undefined : 'i-lucide-copy'"
             :loading="busy || state === 'copying'"
-            class="min-h-11 grow justify-center rounded-full bg-neutral-50 px-2.5 font-semibold text-neutral-950 hover:bg-secondary-100 active:bg-secondary-200 focus-visible:outline-secondary-200 focus-visible:outline-offset-3 sm:px-4"
+            :class="privacyActionClass"
             @click="confirmCopy"
           >
             {{ confirmLabel }}
           </UButton>
         </template>
       </UModal>
-      <UButton
-        to="/privacy"
-        target="_blank"
-        rel="noopener noreferrer"
-        no-prefetch
-        color="neutral"
-        variant="ghost"
-        icon="i-lucide-shield-check"
-        :class="resourceButtonClass"
+      <UModal
+        scrollable
+        description="CodeToken Wrapped collects and analyzes your AI coding history locally on your device. This includes parsing, cleaning, and aggregating usage data."
+        :ui="privacyModalUi"
       >
-        Privacy Policy<span class="sr-only"> (opens in a new tab)</span>
-      </UButton>
+        <UButton color="neutral" variant="ghost" icon="i-lucide-shield-check" :class="resourceButtonClass">
+          Data privacy
+        </UButton>
+        <template #title>
+          <span class="privacy-shield" aria-hidden="true">
+            <UIcon name="i-lucide-shield-check" class="size-7" />
+          </span>
+          <span class="privacy-title">Your data stays yours.</span>
+        </template>
+        <template #body>
+          <section>
+            <h3 class="font-semibold text-neutral-50">Excluded from statistics submissions</h3>
+            <ul class="mt-2.5 space-y-2">
+              <li v-for="item in promptPrivacy.localItems" :key="item.label" class="flex gap-3">
+                <UIcon :name="item.icon" class="mt-0.5 size-[18px] shrink-0 text-secondary-200" aria-hidden="true" />
+                {{ item.label }}
+              </li>
+            </ul>
+          </section>
+          <section class="border-t border-neutral-50/10 pt-5">
+            <h3 class="font-semibold text-neutral-50">What gets uploaded:</h3>
+            <p v-for="paragraph in (local ? promptPrivacy.localNotice : promptPrivacy.uploadNotice)" :key="paragraph" class="mt-1">
+              {{ paragraph }}
+            </p>
+          </section>
+        </template>
+        <template #footer="{ close }">
+          <UButton
+            type="button"
+            color="neutral"
+            variant="ghost"
+            class="min-h-11 justify-center rounded-full px-5 text-neutral-200 hover:bg-neutral-50/10 focus-visible:outline-secondary-200"
+            @click="close"
+          >
+            Cancel
+          </UButton>
+          <UButton
+            to="/privacy"
+            target="_blank"
+            rel="noopener noreferrer"
+            no-prefetch
+            color="neutral"
+            trailing-icon="i-lucide-arrow-up-right"
+            :class="privacyActionClass"
+          >
+            Privacy Policy<span class="sr-only"> (opens in a new tab)</span>
+          </UButton>
+        </template>
+      </UModal>
     </div>
     <UModal
       v-if="owner" v-model:open="reportsOpen" scrollable
@@ -490,7 +550,10 @@ onBeforeUnmount(() => {
             <UButton color="error" @click="confirmDelete">Delete Report</UButton>
           </div>
         </div>
-        <UiAsyncState v-else :status="accessState" title="Could not load your reports">
+        <UiAsyncState
+          v-else-if="panelState !== 'idle'" :status="accessState"
+          :title="accessState === 'loading' ? 'Loading your reports…' : 'Could not load your reports'"
+        >
           <template #actions>
             <UButton color="secondary" variant="soft" @click="access.load()">Retry</UButton>
           </template>
@@ -515,23 +578,36 @@ onBeforeUnmount(() => {
             </div>
           </template>
           <template v-else>
+            <p v-if="refreshing" role="status">Refreshing your reports…</p>
+            <UiAsyncState v-else-if="refreshFailed" status="error" title="Could not refresh your reports">
+              <template #actions>
+                <UButton color="secondary" variant="soft" @click="access.load()">Retry</UButton>
+              </template>
+            </UiAsyncState>
+            <UiAsyncState v-else-if="panelState === 'empty'" status="empty">
+              <template #empty><p role="status">No reports yet</p></template>
+            </UiAsyncState>
             <article v-for="{ product, report } in rows" :key="product" class="space-y-2 rounded-2xl bg-white/5 px-4 py-3">
               <h3 class="font-semibold text-neutral-50">{{ reportName(product) }}</h3>
               <template v-if="report?.deleting || (report && removing === report.reportId)">
                 <p role="status">Deleting report…</p>
-                <UButton v-if="report && !removing" variant="link" @click="access.remove(report.reportId)">Check deletion</UButton>
+                <UButton v-if="report && !removing" :disabled="refreshing" variant="link" @click="access.remove(report.reportId)">Check deletion</UButton>
               </template>
               <template v-else-if="report">
+                <p v-if="product === 'legacy'">Archived report · Read-only</p>
                 <p v-if="report.current">
                   Ready · {{ report.totalTokens?.toLocaleString() ?? 'Unknown' }} tokens · {{ report.activeDays ?? 'Unknown' }} active days
                 </p>
                 <p v-else-if="!report.tasks.length">No saved version</p>
                 <div v-for="attempt in report.tasks" :key="attempt.taskId" class="flex flex-wrap items-center gap-2">
+                  <strong v-if="product === 'legacy'">{{ attempt.agent === 'all' ? 'All Agents' : sourceName(attempt.agent) }} ·</strong>
                   <span>{{ taskLabels[attempt.status] }}</span>
+                  <span v-if="attempt.credentialExpired">Prompt expired</span>
                   <UButton
                     v-if="['queued','processing','awaiting_upload'].includes(attempt.status)" :href="privateReportPath(attempt)"
+                    :aria-label="product === 'legacy' ? 'View progress for ' + sourceName(attempt.agent) : undefined"
                     external target="_blank" rel="noopener noreferrer" variant="link">View progress</UButton>
-                  <UButton v-if="product !== 'legacy'" variant="soft" @click="manage(product, attempt)">
+                  <UButton v-if="product !== 'legacy'" variant="soft" @click="manage(product, report.reportId, attempt)">
                     {{ attempt.status === 'failed' ? 'Retry' : attempt.status === 'awaiting_upload' ? 'Resume / Copy Prompt' : 'Manage task' }}
                   </UButton>
                 </div>
@@ -539,11 +615,11 @@ onBeforeUnmount(() => {
                   <UButton
                     v-if="report.current" :href="privateReportPath(report.current)" external target="_blank"
                     rel="noopener noreferrer" color="secondary" variant="soft">View</UButton>
-                  <UButton v-if="product !== 'legacy' && !report.tasks.length" color="secondary" variant="soft" @click="manage(product)">
+                  <UButton v-if="product !== 'legacy' && !report.tasks.length" color="secondary" variant="soft" @click="manage(product, report.reportId)">
                     {{ report.current ? 'Regenerate' : 'Create Wrapped' }}
                   </UButton>
-                  <UButton v-if="report.current" variant="link" @click="access.load(report.reportId)">History</UButton>
-                  <UButton color="error" variant="ghost" @click="deleteTarget = report">Delete</UButton>
+                  <UButton v-if="report.current" :disabled="refreshing" variant="link" @click="access.load(report.reportId)">History</UButton>
+                  <UButton color="error" variant="ghost" :disabled="refreshing" @click="deleteTarget = report">Delete</UButton>
                 </div>
               </template>
               <template v-else>
@@ -551,7 +627,7 @@ onBeforeUnmount(() => {
                 <UButton color="secondary" variant="soft" @click="manage(product)">Create Wrapped</UButton>
               </template>
             </article>
-            <UButton color="neutral" variant="ghost" icon="i-lucide-rotate-ccw" @click="access.load()">Refresh</UButton>
+            <UButton color="neutral" variant="ghost" icon="i-lucide-rotate-ccw" :aria-busy="refreshing" :disabled="refreshing || !!removing" @click="access.load()">Refresh</UButton>
           </template>
         </UiAsyncState>
       </template>
@@ -578,21 +654,8 @@ onBeforeUnmount(() => {
     <div class="prompt-privacy" data-reveal>
       <p class="flex items-center justify-center gap-1.5">
         <UIcon name="i-lucide-lock-keyhole" class="size-3.5 shrink-0" aria-hidden="true" />
-        {{ development ? 'Local preview · no submission to CodeToken.' : 'You approve each report and letter before sending.' }}
+        {{ local ? 'No account needed to collect your stats. Sign in to create your online Wrapped report.' : 'You approve each report and letter before sending.' }}
       </p>
-      <details class="mx-auto max-w-lg">
-        <summary class="cursor-pointer text-neutral-400">Data privacy</summary>
-        <p v-for="paragraph in promptPrivacy.uploadNotice" :key="paragraph" class="mt-1">{{ paragraph }}</p>
-        <NuxtLink
-          to="/privacy"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="mt-1 inline-flex min-h-8 items-center text-secondary-200 underline underline-offset-4"
-          no-prefetch
-        >
-          Privacy Policy<span class="sr-only"> (opens in a new tab)</span>
-        </NuxtLink>
-      </details>
     </div>
   </div>
 </template>
@@ -846,16 +909,23 @@ onBeforeUnmount(() => {
   letter-spacing: -.035em;
 }
 
+.consent-shield {
+  width: 2.25rem;
+  flex-shrink: 0;
+  margin-bottom: 0;
+  border-radius: calc(var(--ui-radius) * 3);
+}
+
+.consent-shield + .privacy-title {
+  font-size: clamp(.9375rem, 4.3vw, 1.1875rem);
+}
+
 .prompt-privacy {
   margin-top: 1rem;
   text-align: center;
   font: 400 .875rem/1.6 var(--font-sans, system-ui, sans-serif);
   color: var(--ui-color-neutral-300);
   text-shadow: 0 1px 4px var(--ui-color-neutral-950);
-}
-
-.prompt-privacy summary {
-  font-size: .8125rem;
 }
 
 @media (max-width: 640px) {
@@ -908,7 +978,7 @@ onBeforeUnmount(() => {
   }
 
   .copy-button {
-    width: 8.75rem;
+    min-width: 8.75rem;
   }
 }
 

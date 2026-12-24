@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { build } from 'esbuild'
 import { collectorVersion } from './collector/report.ts'
+import { schemaDigest, specDigest } from '../app/constants/collection-integrity.ts'
+import { reportReview } from '../app/constants/report-review.ts'
 import { findPromptChunk } from './skill-assets.mjs'
 
 const root = new URL('../', import.meta.url)
@@ -24,13 +26,16 @@ if (imports.some(entry => !modules.has(entry.path))) throw new Error('Unexpected
 const source = built.outputFiles[0].text
 const template = await readFile(new URL('scripts/collector/skill-template.md', root), 'utf8')
 const sha256 = value => createHash('sha256').update(value).digest('hex')
-const skillVersion = '2.1.0'
+const skillVersion = '2.2.0'
 // Nest the canonical reference in the Skill without maintaining a second copy.
 const spec = await readFile(new URL('public/collector/spec.md', root), 'utf8')
 const embeddedSpec = spec.trimEnd().replace(/^#/gm, '##')
 const digest = sha256(source)
 const skill = template.replaceAll('{{SKILL_VERSION}}', skillVersion)
   .replaceAll('{{COLLECTOR_VERSION}}', collectorVersion)
+  .replace('{{SCHEMA_DIGEST}}', schemaDigest)
+  .replace('{{SPEC_DIGEST}}', specDigest)
+  .replace('{{REVIEW}}', () => reportReview)
   .replace('{{SPEC}}', () => embeddedSpec)
   .replaceAll('{{DIGEST}}', digest).replace('{{COLLECTOR}}', () => source)
 const scripts = [...skill.matchAll(/^\x60{3}javascript\n([\s\S]*?\n)\x60{3}$/gm)]
@@ -55,15 +60,23 @@ for (const [name, contents] of Object.entries(artifacts)) {
 }
 
 // Check what both workflows will actually copy, even if the client splits the code across chunks.
-const { createTaskPrompt, wrappedOrigin, skillPath } = await import('../app/constants/prompt.ts')
+const { createTaskPrompt, createWrappedPrompt, wrappedOrigin, skillPath } = await import('../app/constants/prompt.ts')
 const { createLetterPrompt } = await import('../app/constants/letter-prompt.ts')
 const example = {
   agent: 'codex', year: 2026, version: 1, tokenVersion: 1,
   taskId: crypto.randomUUID(), reportId: crypto.randomUUID(), expiresAt: new Date(Date.now() + 60000).toISOString(),
 }
 const letter = createLetterPrompt({ ...example, submissionToken: 'ctl1_' + '0'.repeat(64) })
-const report = createTaskPrompt('codex', { ...example, submissionToken: 'ctw1_' + '0'.repeat(64) })
-for (const prompt of [letter, report]) {
+const ticket = { ...example, submissionToken: 'ctw1_' + '0'.repeat(64) }
+const report = createTaskPrompt('codex', ticket)
+const collect = createWrappedPrompt(wrappedOrigin, 'codex')
+const upload = createTaskPrompt('codex', ticket, 'upload')
+if (!collect.includes('Collect Only') || !collect.includes(digest) || /ctw1_|\/api\//.test(collect)
+  || !upload.includes('Upload Only') || !upload.includes(sha256(skill)) || !upload.includes(ticket.submissionToken)
+  || upload.includes(digest) || !report.includes(reportReview) || !skill.includes(reportReview)) {
+  throw new Error('Incorrect collection or upload workflow')
+}
+for (const prompt of [letter, report, collect]) {
   if (![wrappedOrigin + skillPath, sha256(skill), 'Skill v' + skillVersion].every(pin => prompt.includes(pin))) {
     throw new Error('Prompt does not reference the verified Skill')
   }

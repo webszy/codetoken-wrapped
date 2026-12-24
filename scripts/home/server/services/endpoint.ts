@@ -1,3 +1,5 @@
+import { ownerRequest } from '../../owner-request.ts'
+import { readJson } from '../../request.ts'
 import { deleteReport } from '../../report-deletion.ts'
 import { drizzle } from 'drizzle-orm/d1'
 import { z } from 'zod'
@@ -5,9 +7,14 @@ import { collection, createLetterTask, renewLetterTask } from '../../letters/own
 import { products } from '../../letters/scope.ts'
 import { reportHistory, reportOverviews } from './report-access.ts'
 import { getReportBody } from './report-body.ts'
-import { cancelTask, createTask, getTask, reissueToken } from './report-tasks.ts'
+import { cancelTask, createTask, getTask, reissueToken, ReportConflict } from './report-tasks.ts'
 
-const createBody = z.strictObject({ agent: z.enum(products) })
+const ownerBodyLimit = 1024
+const previousCreateBody = z.strictObject({ agent: z.enum(products) })
+const createBody = z.discriminatedUnion('operation', [
+  z.strictObject({ operation: z.literal('create'), agent: z.enum(products) }),
+  z.strictObject({ operation: z.literal('regenerate'), agent: z.enum(products), reportId: z.uuidv4() }),
+])
 const renewBody = z.strictObject({ tokenVersion: z.int().positive() })
 
 const letterBody = z.strictObject({ version: z.int().positive(), agent: z.enum(products) })
@@ -34,20 +41,18 @@ export function taskEndpoint(action: Action) {
       const id = getRouterParam(event, 'id') ?? ''
       if (action !== 'create' && action !== 'overview' && !z.uuidv4().safeParse(id).success) return failure(404, 'NOT_FOUND')
 
-      let body: unknown
+      let request: Request | undefined
       if (!readOnly) {
         const origin = getRequestHeader(event, 'origin')
         if (origin !== 'https://wrapped.codetoken.cloud') return failure(403, 'INVALID_ORIGIN')
         if (getRequestHeader(event, 'content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') {
           return failure(415, 'JSON_REQUIRED')
         }
-        if (Number(getRequestHeader(event, 'content-length')) > 1024) return failure(413, 'REQUEST_TOO_LARGE')
-        const raw = await readRawBody(event, false)
-        if (!raw) return failure(400, 'INVALID_REQUEST')
-        if (raw.length > 1024) return failure(413, 'REQUEST_TOO_LARGE')
-        try { body = JSON.parse(raw.toString('utf8')) }
-        catch { return failure(400, 'INVALID_REQUEST') }
-        if (body && typeof body === 'object' && Object.hasOwn(body, '__proto__')) return failure(400, 'INVALID_REQUEST')
+        request = ownerRequest(event.context.cloudflare?.request)
+        if (!request) return failure(400, 'INVALID_REQUEST')
+        const length = request.headers.get('content-length')
+        if (length !== null && !/^\d+$/.test(length)) return failure(400, 'INVALID_REQUEST')
+        if (Number(length) > ownerBodyLimit) return failure(413, 'REQUEST_TOO_LARGE')
       }
 
       const env = event.context.cloudflare?.env
@@ -59,6 +64,14 @@ export function taskEndpoint(action: Action) {
       }
       const binding = event.context.cloudflare?.env?.WRAPPED_DB
       if (!binding?.batch || !binding.prepare) return failure(503, 'SERVICE_UNAVAILABLE')
+      let body: unknown
+      if (request) {
+        const parsed = await readJson(request, ownerBodyLimit, 'REQUEST_TOO_LARGE')
+        if (parsed instanceof Response) return parsed.status === 413
+          ? failure(413, 'REQUEST_TOO_LARGE') : failure(400, 'INVALID_REQUEST')
+        body = parsed.input
+        if (body && typeof body === 'object' && Object.hasOwn(body, '__proto__')) return failure(400, 'INVALID_REQUEST')
+      }
       if (action === 'deleteReport') {
         if (!z.strictObject({ confirm: z.literal(true) }).safeParse(body).success) return failure(400, 'INVALID_REQUEST')
         const data = await deleteReport(binding, auth.userId, id)
@@ -116,14 +129,15 @@ export function taskEndpoint(action: Action) {
       }
       const db = drizzle(binding)
       if (action === 'create') {
+        // Older clients did not distinguish creating from regenerating.
+        if (previousCreateBody.safeParse(body).success) {
+          setResponseHeader(event, 'X-Wrapped-Recovery', 'CLIENT_UPDATE_REQUIRED')
+          return failure(400, 'INVALID_REQUEST')
+        }
         const parsed = createBody.safeParse(body)
         if (!parsed.success) return failure(400, 'INVALID_REQUEST')
-        const data = await createTask(db, auth.userId, parsed.data.agent).catch(async (error) => {
-          if (await binding.prepare(`SELECT id FROM reports WHERE clerk_user_id=? AND year=2026
-            AND agent=? AND deleting=1`).bind(auth.userId, parsed.data.agent).first()) return null
-          throw error
-        })
-        if (!data) return failure(409, 'REPORT_DELETING')
+        const target = parsed.data.operation === 'regenerate' ? parsed.data.reportId : undefined
+        const data = await createTask(db, auth.userId, parsed.data.agent, new Date(), target)
         setResponseStatus(event, data.reused ? 200 : 201)
         return { success: true, data }
       }
@@ -139,7 +153,8 @@ export function taskEndpoint(action: Action) {
       if (data.error) return failure(data.error === 'NOT_FOUND' ? 404 : 409, data.error)
       return { success: true, data }
     }
-    catch {
+    catch (error) {
+      if (error instanceof ReportConflict) return failure(409, 'REPORT_CONFLICT')
       // Database/SDK exceptions can contain SQL parameters or request metadata.
       return failure(503, 'SERVICE_UNAVAILABLE')
     }

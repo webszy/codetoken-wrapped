@@ -1,3 +1,4 @@
+import { forNitro } from './home/owner-request.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { drizzle } from 'drizzle-orm/d1'
@@ -11,7 +12,7 @@ import { synthetic } from './home/synthetic.ts'
 
 for (const [count, reason] of [[2, 'missing coverage'], [8, 'reserved sources']] as const) {
   test('legacy All rejects ' + reason + ' at admission and independently at consumption', async (t) => {
-    const f = await fixture(t, 5, 'all')
+    const f = await fixture(t, 6, 'all')
     const complete = synthetic(5, 1, false, 1)
     assert.equal((await f.post(JSON.stringify(complete))).status, 202)
     assert.deepEqual(await f.deliver(), ['ack'])
@@ -46,7 +47,7 @@ for (const [count, reason] of [[2, 'missing coverage'], [8, 'reserved sources']]
 }
 
 test('already published partial All retains its exact bytes and acknowledges only matching replay', async (t) => {
-  const f = await fixture(t, 5, 'all')
+  const f = await fixture(t, 6, 'all')
   const report = synthetic(2, 1, false, 1)
   const json = JSON.stringify(report)
   const digest = await sha256(json)
@@ -91,19 +92,24 @@ test('owner creation endpoint rejects obsolete, absent and unknown selections be
     setResponseHeader: () => {}, setResponseStatus: (_: unknown, code: number) => { status = code },
     getRequestHeader: (_: unknown, name: string) =>
       ({ origin: 'https://wrapped.codetoken.cloud', 'content-type': 'application/json' })[name],
-    readRawBody: () => Buffer.from(JSON.stringify(body)),
   }
   Object.assign(globalThis, helpers)
   t.after(() => { for (const key of Object.keys(helpers)) Reflect.deleteProperty(globalThis, key) })
   const create = taskEndpoint('create')
   const event = { path: '/api/report-tasks', context: { auth: () => ({ isAuthenticated: true, userId: 'signed-in' }),
-    cloudflare: { env: { ...f.env, TASK_MUTATE: f.limiter } } } } as unknown as Parameters<typeof create>[0]
-  for (body of [{ agent: 'all' }, { agent: 'legacy' }, {}, { agent: 'cursor' }]) {
+    cloudflare: { get request() {
+      return forNitro(new Request('https://wrapped.codetoken.cloud', { method: 'POST', body: JSON.stringify(body) }))
+    }, env: { ...f.env, TASK_MUTATE: f.limiter } } } } as unknown as Parameters<typeof create>[0]
+  for (body of [{ agent: 'codex' }, { operation: 'regenerate', agent: 'codex' }, { operation: 'create', agent: 'all' },
+    { operation: 'create', agent: 'legacy' }, {}, { operation: 'create', agent: 'cursor' }]) {
     assert.equal((await create(event)).code, 'INVALID_REQUEST')
     assert.equal(status, 400)
   }
   assert.equal(f.sql.prepare("SELECT count(*) n FROM reports WHERE clerk_user_id='signed-in'").get()!.n, 0)
-  body = { agent: 'claude' }
+  body = { operation: 'create', agent: 'claude' }
   assert.ok((await create(event)).success)
   assert.equal(status, 201)
+  body = { operation: 'regenerate', agent: 'claude', reportId: crypto.randomUUID() }
+  assert.deepEqual(await create(event), { success: false, code: 'REPORT_CONFLICT', data: null })
+  assert.equal(status, 409)
 })

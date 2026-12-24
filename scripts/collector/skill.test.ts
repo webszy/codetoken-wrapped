@@ -1,12 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { open, readFile } from 'node:fs/promises'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { collectorDigest, collectorVersion, skillDigest, skillVersion } from '../../app/constants/collector-integrity.ts'
 import { createWrappedPrompt } from '../../app/constants/prompt.ts'
-import { fixture } from './testing.ts'
+import { detail, fixture, meta, secret } from './testing.ts'
+import { validateReport } from '../../shared/wrapped/consistency.ts'
 
 const origin = 'https://wrapped.codetoken.cloud'
 
@@ -90,4 +91,40 @@ test('the published instructions extract the standalone program byte for byte, e
   assert.equal(extract().status, 0)
   assert.equal(await readFile(join(home, 'wrapped.mjs'), 'utf8'), source)
   assert.equal(extract().status, 1)
+})
+
+test('Collect Only writes a private complete report offline, without a task or upload', async (t) => {
+  const { home, file } = await fixture(t)
+  const prompt = createWrappedPrompt(origin, 'codex')
+  const skill = await readFile('public/skill.md', 'utf8')
+  assert.match(prompt, /Collect Only/)
+  assert.match(prompt, /summary in this conversation/)
+  assert.match(prompt, /local file location/)
+  assert.match(prompt, /Never continue automatically/)
+  assert.doesNotMatch(prompt, /ctw1_|\/api\/|Submission credential|Authorization|Task ID/)
+  assert.ok(skill.includes('Part 1 — Collect & Summarize') && skill.includes('Part 2 — Upload Report'))
+  await file('skill.md', skill)
+  assert.equal(invoke(home, instruction(skill)).status, 0)
+  await file('.codex/sessions/rollout-local.jsonl', [meta(secret), detail('r', { model: 'gpt-5' })])
+  const args = prompt.match(/Run node (.+?) > report\.json/)![1]!.split(' ')
+  const path = join(home, 'report.json')
+  const output = await open(path, 'wx', 0o600)
+  try {
+    const result = spawnSync(process.execPath, [
+      '--permission', '--allow-fs-read=' + home,
+      '--import=data:text/javascript,globalThis.fetch%3D()%3D%3Eprocess.exit(78)', ...args,
+    ], {
+      cwd: home, env: { HOME: home, USERPROFILE: home, TZ: 'UTC' },
+      stdio: ['ignore', output.fd, 'pipe'], encoding: 'utf8', timeout: 5000,
+    })
+    assert.equal(result.status, 0, result.stderr)
+  }
+  finally { await output.close() }
+  const json = await readFile(path, 'utf8')
+  assert.ok(!json.includes(secret) && !json.includes(home))
+  const report = JSON.parse(json)
+  assert.ok(validateReport(report).ok)
+  assert.equal(JSON.stringify(report), json)
+  assert.equal(report.summary.tokens.totalTokens, 120)
+  assert.deepEqual(report.selection.selectedAgentIds, ['codex'])
 })
