@@ -5,18 +5,22 @@
 | 使用场景 | 操作 |
 |---|---|
 | Collect Only | 未登录也能选择 Agent，点击 Copy Prompt。Agent 采集、校验、保存私有 report.json 并展示摘要，到此停止，无服务端任务或上传 |
-| Full Workflow | 已登录且没有对应采集提示时，点击 Copy Prompt 一次完成采集、审阅和明确批准后的上传 |
-| Upload Only | 成功复制采集提示后，在同一标签页登录并选择相同 Agent。点击 Copy Upload Prompt，交给原对话复用文件。复制记录不证明文件存在，缺失或错误时停止。需要更新统计时可主动选择完整流程 |
+| Full Workflow | 已登录且没有对应采集提示时，点击 Copy Prompt 一次完成采集、寄语起草、统一审阅和明确批准后的上传 |
+| Upload Only | 成功复制采集提示后，在同一标签页登录并选择相同 Agent。点击 Copy Upload Prompt，交给原对话复用文件，起草寄语并统一审阅。复制记录不证明文件存在，缺失或错误时停止。需要更新统计时可主动选择完整流程 |
 
-登录本身不会创建任务。统计凭证有效 30 分钟，仅交给可信 Agent，避免贴入日志。原始历史、代码和凭证不随统计提交，Agent 的会话、遥测和云处理由其服务商及用户设置决定。拒绝上传可继续保留本地文件，修改文件后需重新审阅。统计授权不含寄语或公开发布授权。
+登录本身不会创建任务。统计凭证有效 30 分钟，仅交给可信 Agent，避免贴入日志。原始历史、代码和凭证不随统计提交，Agent 的会话、遥测和云处理由其服务商及用户设置决定。拒绝上传可继续保留本地文件，修改文件后需重新审阅。仅批准统计不会发送寄语。上传不代表同意公开。
 
 登录后在 My Wrapped 查看报告进度、当前版本和历史。删除单份报告时选中报告，依次点击 Delete、Delete Report。受理后报告立即不可访问，版本和寄语从活动存储分批移除。全部报告可逐份删除或发邮件申请。删除账号请联系 cycceme@gmail.com。已下载的文件由用户管理，备份适用既有保留政策。详见[隐私政策](https://wrapped.codetoken.cloud/privacy)和[条款](https://wrapped.codetoken.cloud/terms)。
 
 首页 Prompt 优先使用 [Skill](https://wrapped.codetoken.cloud/skill.md) 中的官方 Collector。缺少兼容 Node 或所选格式确实不受支持时，执行 Agent 可根据[公开采集规范](https://wrapped.codetoken.cloud/collector/spec.md)和 [V1 Schema](https://wrapped.codetoken.cloud/collector/report-v1.schema.json) 用本机已有工具编写独立的只读采集程序。四项资源均须通过 SHA-256 校验，失败立即停止。采集器只生成本地 JSON。只有带任务凭证的外层 Prompt 才能在用户查看摘要并另行同意后提交统计。
 
-## 独立寄语
+## 统计与寄语
 
-[统一 Skill](https://wrapped.codetoken.cloud/skill.md) 分别定义统计和寄语任务。统计报告持久化后，登录首页，打开 Copy Prompt → Letter Prompts。输入统计任务 ID 并点 Check report。同页已知的任务会自动填入。仅为当前版本实际纳入的产品逐一复制提示词，分别交给对应 Agent。Antigravity 两端共享一封寄语。
+Full Workflow 和 Upload Only 由所选 Agent 用已有上下文起草两句寄语。一起审阅后可一次确认上传两项，也可以只传统计、修改或重写寄语、查看完整 JSON 或留在本机。任何更改都要重新审阅。合并提交使用同一份报告凭证，一次 POST 发送 `{report,letter}`，并明确设置 `X-Letter-Confirmed: true`。只传统计时仍提交原始 V1 JSON。队列按同一份回执重试，Consumer 在同一个 D1 事务中保存报告版本和寄语。
+
+## 单独补寄语
+
+[统一 Skill](https://wrapped.codetoken.cloud/skill.md) 保留独立寄语任务。如果已跳过寄语，统计报告持久化后，登录首页，打开 Copy Prompt → Letter Prompts。输入统计任务 ID 并点 Check report。同页已知的任务会自动填入。仅为当前版本实际纳入的产品逐一复制提示词，分别交给对应 Agent。Antigravity 两端共享一封寄语。
 
 每份寄语 Prompt 带独立的 30 分钟凭证。Agent 只使用已有上下文，完整展示回顾 2026 和展望 2027 的两句话。可修改、重写或跳过。批准后只发送产品、语言和两句原文，公开分享需另行授权。寄语不影响报告可用性。重签会停用旧凭证，替换还会撤销待处理的原投递。详见 [07.3 验收记录](docs/stage-07.3-unified-skill-and-agent-letters-report.md)。
 

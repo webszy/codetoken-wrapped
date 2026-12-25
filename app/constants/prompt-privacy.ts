@@ -6,7 +6,7 @@ const uploadNotices = {
     'CodeToken receives only your aggregated coding statistics and the AI letter you explicitly approve, if you choose to submit one.',
     'The collector never uploads data. Your agent will show a summary and ask again before sending the aggregated report JSON to CodeToken Wrapped.',
     'The report includes token usage, models, sessions, activity, time zone and coverage. You can decline and keep it local.',
-    'Optional letters are separate. Each agent sends its name, language and two final sentences only after you approve them. This does not give permission to share them publicly.',
+    'Review the summary and both letter sentences together. You can edit, regenerate or skip the letter. Only the approved agent name, language and two sentences accompany the stats. This does not give permission to share them publicly.',
   ],
 } as const
 
@@ -36,7 +36,7 @@ export const promptPrivacy = {
       title: "You're in control",
       description: workflow === 'collect'
         ? 'No report data is submitted to CodeToken.'
-        : 'Only the summary statistics and optional AI messages you approve are submitted.',
+        : 'Review your stats and two-sentence AI letter together. Edit or regenerate the letter, upload both, send stats only, or keep everything local.',
     },
   ],
   localNotice: [...uploadNotices.local, agentProcessing],

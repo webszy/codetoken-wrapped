@@ -209,7 +209,7 @@ test('Upload Only reviews the saved file without history and sends exactly the r
   assert.match(collect, /local file location/)
   assert.ok(collect.includes(hash(skill)))
   const code = skill.match(/^\x60{3}js\n([\s\S]+?)\n\x60{3}$/m)![1]!
-  assert.doesNotMatch(code, /fetch|import|require|credential|collectReport/)
+  assert.doesNotMatch(code, /fetch|import\s*[({*"]|require|credential|collectReport/)
   const { file, home } = await fixture(t)
   await file('.codex/sessions/rollout-a.jsonl', [meta(secret), detail('r', { model: 'gpt-5' })])
   const { official, independent } = await compare(home, 'codex')

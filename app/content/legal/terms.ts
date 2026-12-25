@@ -16,7 +16,7 @@ export const termsOfService: LegalDocument = {
     {
       id: 'description-of-the-service', title: 'Description of the Service',
       blocks: [
-        'CodeToken Wrapped helps you summarize available AI coding activity from supported tools. The site provides prompts for local statistical collection, visualizes statistics you submit as an annual report, and stores saved reports and versions for your account. A compatible coding agent can also write a separate optional letter, which you may review and submit.',
+        'CodeToken Wrapped helps you summarize available AI coding activity from supported tools. The site provides prompts for local statistical collection, visualizes statistics you submit as an annual report, and stores saved reports and versions for your account. A compatible coding agent can also write an optional letter, which you may review and submit with the statistics or add later.',
         'Where offered, you can download images of supported report pages. The site includes a public example. Availability of personal sharing is described in the Public Sharing section below.',
       ],
     },

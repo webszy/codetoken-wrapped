@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatReportNumber } from '~/utils/report/format-number'
 import { writePrompt } from '~/utils/prompt-clipboard'
 import { privateReportPath, taskLabels, useReportAccess, type Attempt, type Overview } from '~/composables/useReportAccess'
 import { isProduct, products, type Product } from '../../shared/wrapped/products.ts'
@@ -119,8 +120,8 @@ const displayed = computed(() => {
   if (!agent.value || local.value) return props.prompt
   if (text.value) return text.value
   return mode.value === 'upload'
-    ? `Review my existing ${reportYear} ${letterNames[agent.value]} report before uploading it.`
-    : promptLabel(agent.value) + ' Review my stats before uploading.'
+    ? `Review my existing ${reportYear} ${letterNames[agent.value]} report and optional AI letter together.`
+    : promptLabel(agent.value) + ' Review my stats and optional AI letter together.'
 })
 const cancelling = ref(false)
 const isCopyConsent = computed(() => !letterMode.value && !decision.value && !cancelling.value)
@@ -360,7 +361,7 @@ onBeforeUnmount(() => {
         </template>
         <template #body>
           <template v-if="letterMode">
-            <p>Use the task ID from your Report Prompt, never the credential. Give the letter prompt only to the named agent.</p>
+            <p>Add a skipped letter to a ready report. Use the task ID from your Report Prompt, never the credential. Give the letter prompt only to the named agent.</p>
             <div v-if="!letterText" class="flex flex-wrap items-end gap-2">
               <UFormField label="Report task ID" class="min-w-0 flex-1">
                 <UInput
@@ -568,7 +569,7 @@ onBeforeUnmount(() => {
                     </UButton>
                   </div>
                   <p class="text-neutral-300">{{ new Date(item.generatedAt).toLocaleString() }}</p>
-                  <p>{{ item.totalTokens?.toLocaleString() ?? '—' }} tokens · {{ item.coverageLabel }} · {{ item.received }} {{ item.received === 1 ? 'letter' : 'letters' }}</p>
+                  <p>{{ formatReportNumber(item.totalTokens, '—') }} tokens · {{ item.coverageLabel }} · {{ item.received }} {{ item.received === 1 ? 'letter' : 'letters' }}</p>
                 </li>
               </ul>
             </UiAsyncState>
@@ -596,7 +597,7 @@ onBeforeUnmount(() => {
               <template v-else-if="report">
                 <p v-if="product === 'legacy'">Archived report · Read-only</p>
                 <p v-if="report.current">
-                  Ready · {{ report.totalTokens?.toLocaleString() ?? 'Unknown' }} tokens · {{ report.activeDays ?? 'Unknown' }} active days
+                  Ready · {{ formatReportNumber(report.totalTokens) }} tokens · {{ formatReportNumber(report.activeDays) }} active days
                 </p>
                 <p v-else-if="!report.tasks.length">No saved version</p>
                 <div v-for="attempt in report.tasks" :key="attempt.taskId" class="flex flex-wrap items-center gap-2">
@@ -654,7 +655,7 @@ onBeforeUnmount(() => {
     <div class="prompt-privacy" data-reveal>
       <p class="flex items-center justify-center gap-1.5">
         <UIcon name="i-lucide-lock-keyhole" class="size-3.5 shrink-0" aria-hidden="true" />
-        {{ local ? 'No account needed to collect your stats. Sign in to create your online Wrapped report.' : 'You approve each report and letter before sending.' }}
+        {{ local ? 'No account needed to collect your stats. Sign in to create your online Wrapped report.' : 'Review your stats and optional AI letter together before sending.' }}
       </p>
     </div>
   </div>

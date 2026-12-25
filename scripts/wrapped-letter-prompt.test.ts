@@ -46,7 +46,8 @@ test('one canonical spec in the verified Skill, isolated prompts, generation and
     assert.ok(letter.includes(value) && report.includes(value))
   }
   assert.match(report, /Letter Prompts/)
-  assert.doesNotMatch(report, /ctl1_|X-Letter-Confirmed|\/letter-tasks\//)
+  assert.match(report, /X-Letter-Confirmed/)
+  assert.doesNotMatch(report, /ctl1_|\/letter-tasks\//)
   assert.doesNotMatch(letter, /ctw1_|\/report-tasks\/|wrapped\.mjs|submitApproved/)
   assert.ok(letter.includes(t.reportId) && letter.includes(t.taskId) && letter.includes(t.expiresAt))
   assert.ok(letter.includes('Report version: 3') && letter.includes('Credential generation: 2'))

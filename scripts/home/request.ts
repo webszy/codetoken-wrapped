@@ -24,7 +24,7 @@ export async function readJson(request: Request, limit: number, code: string) {
       length += value.length
     }
     const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes.subarray(0, length))
-    return { input: JSON.parse(text) as unknown }
+    return { input: JSON.parse(text) as unknown, length }
   }
   catch { return failure(400, 'INVALID_JSON') }
   finally { reader.releaseLock() }

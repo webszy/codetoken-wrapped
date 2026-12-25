@@ -1,3 +1,4 @@
+import { letterReview } from './letter-review.ts'
 import { skillDigest, skillVersion } from './collector-integrity.ts'
 import { localSubmissionNotice, promptSubmissionOrigin, skillPath } from './prompt.ts'
 
@@ -50,6 +51,7 @@ Submission endpoint: ${url}
 
 5. Only after approval, use this one-shot in-memory client or a local equivalent. Use protected input for the credential. Pass your independently verified product as author, the approved bytes and their pre-review lowercase SHA-256, and true only for the explicit confirmation above. Send only the four fields to this exact endpoint. Never use a report credential, cookies, redirects, session, logging proxy, compression or other destination.
 ${'```js'}
+${letterReview}
 async function submitLetter(bytes, reviewedHash, approved, author, credential) {
   if (approved !== true) return "DECLINED"
   if (author !== "${agent}") return "WRONG_AGENT"
@@ -58,22 +60,7 @@ async function submitLetter(bytes, reviewedHash, approved, author, credential) {
   if (!body.length || body.length > 4096) return "INVALID_SIZE"
   const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",body)), b => b.toString(16).padStart(2,"0")).join("")
   if (hash !== reviewedHash) return "CHANGED"
-  function sentence(s) {
-    if (typeof s !== "string" || s.trim() !== s || [...s].length > 200 || !/\p{L}/u.test(s)) return false
-    const t = s.normalize("NFKC")
-    return !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\p{Bidi_Control}\u200b\ufeff]|\p{Sentence_Terminal}.*[\p{L}\p{N}]/u.test(t)
-      && !/[<>\x60{}[\]\\/@=]|(?:https?|file|ssh):|\bwww\.|\w+\.\w+/iu.test(t)
-      && !/\b(?:bearer|password|api[ _-]?key|secret[ _-]?key|access[ _-]?token|private key|project name)\b|(?:sk[-_]|gh[pousr]_|github_pat_|ct[wl]1_|AKIA)[\w-]+|[a-z\d_-]{32,}/iu.test(t)
-      && !/(?:user|assistant|system|developer|prompt|project|memory|用户|助手|系统|提示词|项目|原始记忆|对话)\s*:|密码|密钥|项目名|仓库名|\b(?:const|let|var|function|class|import)\s+\w+\s*[=(]|\b\w+\([^)]*\)/iu.test(t)
-  }
-  try {
-    const text = new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(body)
-    const {agent,language,retrospective,outlook} = JSON.parse(text)
-    if (agent !== author || text !== JSON.stringify({agent,language,retrospective,outlook})
-        || typeof language !== "string" || !/^[a-z]{2,3}(?:-[a-z]{4})?(?:-[a-z]{2}|-\d{3})?$/i.test(language)
-        || Intl.getCanonicalLocales(language).length !== 1 || !sentence(retrospective) || !sentence(outlook)
-        || retrospective === outlook) return "INVALID_LETTER"
-  } catch { return "INVALID_LETTER" }
+  if (checkLetter(body, author) !== true) return "INVALID_LETTER"
   if (Date.now() >= Date.parse("${expiry}")) return "EXPIRED"
   const response = await fetch("${url}", {
     method:"POST", body, redirect:"error", credentials:"omit", cache:"no-store",

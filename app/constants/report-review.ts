@@ -1,3 +1,4 @@
+import { letterReview } from './letter-review.ts'
 import { productSources } from '../../shared/wrapped/products.ts'
 
 // One offline gate for the public Skill and the authenticated full prompt.
@@ -51,5 +52,28 @@ export const reportReview = `function reportReview({agent, year, endpoint, expir
     if (yes !== true) return "DECLINED"
     return approvedBytes(await read(), hash, yes, validate)
   }
-  return {reviewReport, approvedBytes, reviewFile, approvedFile}
+  ${letterReview}
+  async function reviewLetter(bytes, author) {
+    if (author !== agent) throw Error("WRONG_AGENT")
+    const body = new Uint8Array(bytes)
+    if (!body.length || body.length > 4096 || checkLetter(body, author) !== true) throw Error("INVALID_LETTER")
+    const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",body)), b=>b.toString(16).padStart(2,"0")).join("")
+    return {hash, letter:parse(body)}
+  }
+  async function approvedSubmission(bytes, verifiedHash, choice, validate, draft) {
+    const both = choice === "both"
+    if (!both && (choice !== true || draft !== undefined)) return "DECLINED"
+    const report = await approvedBytes(bytes, verifiedHash, true, validate)
+    if (typeof report === "string") return report
+    if (!both) return {body:report, withLetter:false}
+    if (!draft || draft.author !== agent) return "WRONG_AGENT"
+    const copy = new Uint8Array(draft.bytes)
+    const checked = await reviewLetter(copy, draft.author)
+    if (checked.hash !== draft.hash) return "CHANGED"
+    if (Date.now() >= Date.parse(expiresAt)) return "EXPIRED"
+    const decode = body => new TextDecoder("utf-8",{fatal:true}).decode(body)
+    const body = new TextEncoder().encode('{"report":'+decode(report)+',"letter":'+decode(copy)+'}')
+    return {body, withLetter:true}
+  }
+  return {reviewReport, approvedBytes, reviewFile, approvedFile, reviewLetter, approvedSubmission}
 }`

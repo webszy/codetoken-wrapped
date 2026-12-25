@@ -49,14 +49,14 @@ export const privacyPolicy: LegalDocument = {
       blocks: [
         'Our official statistics collector outputs aggregate measurements and reporting metadata. The statistics submission format excludes the following material.',
         { items: ['Raw conversations, original prompts and raw AI agent logs.', 'Source code, repository or project directory contents, and local file paths.', 'Passwords, API keys, private keys and third-party authentication credentials.'] },
-        'An optional letter is a separate submission. Its approved text may mention a project or a personal experience. The provider of the coding agent you choose may process information in its own app or session under its policies and your settings.',
+        'You can submit an optional letter with your statistics or add it later. Its approved text may mention a project or a personal experience. The provider of the coding agent you choose may process information in its own app or session under its policies and your settings.',
       ],
     },
     {
       id: 'personalized-ai-letters', title: 'Personalized AI Letters',
       blocks: [
         'Your chosen agent may draw on context or memory it already has available to write a letter. A letter can reflect on specific projects, experiences, accomplishments, difficulties, skills and personal qualities. It can also contain the agent’s opinions and wishes for the year ahead. Our letter prompt asks the agent to work from context it already has and avoid searching your history, memory or project files for additional material.',
-        'The supplied prompt lets you review both sentences, edit them, ask the agent to regenerate them or skip the letter. It calls for separate confirmation of the exact final text for each submission. Only the agent identifier, language and the two chosen sentences are sent in the letter. Please check them for trade secrets, personal details and information about other people that you lack permission to send.',
+        'The supplied prompt lets you review both sentences, edit them, ask the agent to regenerate them or skip the letter. You can approve your statistics and the exact final text together, approve only the statistics, or review a letter separately later. Only the agent identifier, language and the two chosen sentences are sent in the letter. Please check them for trade secrets, personal details and information about other people that you lack permission to send.',
         'A submitted letter remains private in your report. Your upload approval applies to that letter and gives us permission to store it with the report. Any future public sharing would require separate approval for each letter, including a replacement or a newly generated letter. The agent provider controls its own context, memory, cloud processing, telemetry and retention.',
       ],
     },
@@ -121,7 +121,7 @@ export const privacyPolicy: LegalDocument = {
     {
       id: 'data-security', title: 'Data Security',
       blocks: [
-        'We use HTTPS, account authentication and owner-bound access checks for personal report data. Reports and letters use separate short-lived submission credentials scoped to their tasks. We validate submissions against defined formats and limits and collect aggregated usage in place of raw local records.',
+        'We use HTTPS, account authentication and owner-bound access checks for personal report data. A short-lived report credential covers the report and any letter you approve with it. Adding a letter later uses a separate short-lived credential. We validate submissions against defined formats and limits and collect aggregated usage in place of raw local records.',
         'Keep your sign-in information and task prompts private. Give a task prompt only to the agent you trust to run it. Internet transmission and storage carry risks even when safeguards are in place.',
       ],
     },
