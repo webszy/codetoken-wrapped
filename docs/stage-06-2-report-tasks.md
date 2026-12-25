@@ -6,7 +6,7 @@
 
 现有 Worker `codetoken-wrapped` 通过 `WRAPPED_DB` 绑定独立 D1 `codetoken-wrapped-db`。库位于 WNAM，UUID 为 `01471ca8-5293-4a99-a041-386cf582a173`。根目录的 `wrangler.jsonc` 与 `drizzle/` 属于另一个 SaaS 模板，不能用于本库。
 
-[Drizzle Schema](../scripts/home/server/database/schema.ts) · [迁移 SQL](../scripts/home/drizzle/0000_report_tasks.sql) · [Worker 配置](../wrangler.home.jsonc)
+[Drizzle Schema](../scripts/home/server/database/schema.ts) · [迁移 SQL](../scripts/home/drizzle/0000_report_tasks.sql) · [Worker 配置](../wrangler.jsonc)
 
 | 表 | 字段和约束 |
 | --- | --- |
@@ -21,9 +21,9 @@
 ```sh
 pnpm exec drizzle-kit generate --config scripts/home/drizzle.config.ts
 pnpm exec drizzle-kit check --config scripts/home/drizzle.config.ts
-pnpm exec wrangler d1 info codetoken-wrapped-db --config wrangler.home.jsonc
-pnpm exec wrangler d1 execute WRAPPED_DB --remote --config wrangler.home.jsonc --command "SELECT type, name, sql FROM sqlite_schema"
-pnpm exec wrangler d1 migrations list WRAPPED_DB --remote --config wrangler.home.jsonc
+pnpm exec wrangler d1 info codetoken-wrapped-db --config wrangler.jsonc
+pnpm exec wrangler d1 execute WRAPPED_DB --remote --config wrangler.jsonc --command "SELECT type, name, sql FROM sqlite_schema"
+pnpm exec wrangler d1 migrations list WRAPPED_DB --remote --config wrangler.jsonc
 pnpm db:migrate:home   # 当前流程要求停写确认并自动执行完整性预检，见 07.F.1
 ```
 

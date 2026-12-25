@@ -93,7 +93,7 @@ V1 摘要与 [04.2 基线](collector-reliability-fixes.md#L53) 一致。另取�
 
 按现有 Wrapped 流程构建后使用 wrangler.home.jsonc 和 --keep-vars 部署 [wrapped.codetoken.cloud](https://wrapped.codetoken.cloud/)。Worker 仍为 codetoken-wrapped，部署状态从 `915b306a-3666-46d7-bf0c-2f7fc3e027f6` 切换到 `cfe0f31f-bd62-403e-847b-ce381ca66d31`，新版本流量 100%。版本绑定回读确认原 D1、Queue、五项限流、静态资产与 Clerk 配置仍在，私钥为 secret_text。没有新建 Worker、Queue、存储或 Clerk 实例。
 
-[Wrangler 源配置](../wrangler.home.jsonc#L18) 与构建预检一致。下表是部署后 Cloudflare Queues API 的实际回读值，等待时间由毫秒换算。
+[Wrangler 源配置](../wrangler.jsonc#L18) 与构建预检一致。下表是部署后 Cloudflare Queues API 的实际回读值，等待时间由毫秒换算。
 
 | 队列 | 批量 | 并发上限 | 等待秒 | 重试次数 | 重试延迟秒 | 保留秒 | 发布前后积压 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

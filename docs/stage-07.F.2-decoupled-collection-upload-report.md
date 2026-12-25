@@ -80,7 +80,7 @@ Upload Only 弹框保留 **Collect again with Full Workflow**。用户可以在�
 | `pnpm typecheck`、`pnpm typecheck:collector`、`pnpm exec tsc -p scripts/home/tsconfig.worker.json --noEmit` 及对应 server 配置 | 全部通过 |
 | `pnpm lint`、`pnpm registry:check`、`git diff --check` | 通过，注册表 9 组件 |
 | `pnpm build`、`pnpm build:home` | 通过，根产物校验通过，专用构建准备 72 份公开文件 |
-| `pnpm exec wrangler deploy --dry-run --config wrangler.home.jsonc` | Wrangler 4.114.0 通过，gzip 600.63 KiB，未发布 |
+| `pnpm exec wrangler deploy --dry-run --config wrangler.jsonc` | Wrangler 4.114.0 通过，gzip 600.63 KiB，未发布 |
 | 本地 Worker 的 `scripts/check-skill-http.mjs http://127.0.0.1:8796 --home` 和 `scripts/home/check-cache.mjs` | 通过，公开文件字节、匿名 API 拒绝、缓存和 45 个带哈希资源均通过。首次本地运行的 canonical 和上游地址不一致，统一 NUXT_PUBLIC_SITE_URL 与 --local-upstream 到回环地址后原断言通过 |
 
 | SHA-256 | 校验值 |

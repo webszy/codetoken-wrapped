@@ -101,7 +101,7 @@ export default defineNuxtConfig({
     preset: 'cloudflare-module',
     experimental: { wasm: true },
     wasm: { esmImport: true },
-    // Keep wrangler.home.jsonc authoritative, separate from the SaaS Worker.
+    // Only the root wrangler.jsonc defines the deployed Worker.
     cloudflare: { nodeCompat: true, deployConfig: false },
     // Serve HTML through SSR. Only public assets are static.
   },

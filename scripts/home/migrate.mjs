@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import { isPreflightQuery, preflight, readWriteFence } from './preflight.mjs'
 
-const config = JSON.parse(readFileSync(new URL('../../wrangler.home.jsonc', import.meta.url)))
+const config = JSON.parse(readFileSync(new URL('../../wrangler.jsonc', import.meta.url)))
 const binding = config.d1_databases.find(db => db.binding === 'WRAPPED_DB')
 const journal = JSON.parse(readFileSync(new URL('./drizzle/meta/_journal.json', import.meta.url)))
 const names = journal.entries.map((entry, i) => {

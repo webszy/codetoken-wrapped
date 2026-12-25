@@ -30,7 +30,7 @@ function remote(command, ...values) {
   assert.equal(bound, values.length)
   try {
     const output = execFileSync(process.execPath, ['node_modules/wrangler/bin/wrangler.js', 'd1', 'execute',
-      'WRAPPED_DB', '--config', 'wrangler.home.jsonc', '--remote', '--command', sql, '--json'],
+      'WRAPPED_DB', '--config', 'wrangler.jsonc', '--remote', '--command', sql, '--json'],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 60000 })
     return JSON.parse(output).at(-1).results
   }

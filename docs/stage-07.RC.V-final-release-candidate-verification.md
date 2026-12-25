@@ -172,11 +172,11 @@ macOS arm64、Node 24.19.0、pnpm 11.24.0、Wrangler 4.114.0。独立 HOME、PAT
 | `pnpm run lint`、`typecheck`、`typecheck:collector`、`registry:check` | PASS，9 组件 |
 | `pnpm run db:check`、`pnpm exec drizzle-kit check --config scripts/home/drizzle.config.ts`、`pnpm run db:benchmark:home` | PASS |
 | `node scripts/build-collector.mjs --check`、`node scripts/collection-spec.mjs` | PASS，4 向量、V1、Skill、Collector、Prompt 摘要一致 |
-| `pnpm exec wrangler types .wrangler/types/wrapped.d.ts --config wrangler.home.jsonc --env-interface WrappedEnv` | PASS |
+| `pnpm exec wrangler types .wrangler/types/wrapped.d.ts --config wrangler.jsonc --env-interface WrappedEnv` | PASS |
 | `pnpm exec tsc -p scripts/home/tsconfig.worker.json --noEmit` 及同目录 tsconfig.server.json | PASS |
 | `pnpm run build`、`pnpm run build:home` | PASS，根模板 billing/history.get.ts:48 的 ES2019 BigInt 警告仍在 |
 | `pnpm run check:release:home` | PASS，内部再次 414 项通过，两次打包各 2,720.43 KiB，gzip 604.78 KiB |
-| `pnpm exec wrangler deploy --dry-run --config wrangler.home.jsonc` | PASS，独立首轮 2,753.56 KiB，gzip 609.29 KiB。最终构建后另带 --outdir 复核 2,720.43 KiB |
+| `pnpm exec wrangler deploy --dry-run --config wrangler.jsonc` | PASS，独立首轮 2,753.56 KiB，gzip 609.29 KiB。最终构建后另带 --outdir 复核 2,720.43 KiB |
 | `node scripts/home/check-envelope-tabs.mjs`、`git diff --check` | PASS，冻结副本使用原 Git 对象及独立索引副本，原工作树亦通过 |
 
 **正式入口核验**。`package.json:9,41–42` 的 deploy:home 指向 `scripts/home/check-release.mjs --deploy`。`check-release.mjs:17–58,62–100` 检查目标及维护声明，调用 verify:home、prepare --check、类型及 dry-run。只复制一次 Worker 到 code/worker.mjs 和静态目录到 assets，以同一个临时配置执行 no-bundle 演练、本地服务和后续发布回调。`release-gate.mjs:5–11` 在回调前强制重新检查实时数据库、再次检查目标。无自动迁移，未调用真实发布。独立执行 check:release:home 后未来的部署会重新构建，必须在正式作业内再次验收同一份包，不能用前一次运行的大小证明字节一致。

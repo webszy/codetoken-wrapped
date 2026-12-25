@@ -79,7 +79,7 @@ Collector 1.1.0 在 V1 校验通过后一次性输出紧凑 JSON，不附加换�
 ## 检查记录
 
 - Collector 60/60，Wrapped 65/65，全量单元 285/285，各套件有重叠。单测覆盖无 Content-Length 的读流边界、超限原文保留、并发、丢失确认、快速消费、部分消息失败、重复投递、事务故障回滚、旧版本保护和限流。未在生产人为中断 Queue 或 D1。
-- 通过 Collector、Worker、项目 TypeCheck、Nuxt 独立 server/node 类型检查、Lint、registry:check、build:home、发布资源检查及 Wrangler dry-run。独立 Worker 检查前用 `pnpm exec wrangler types .wrangler/types/wrapped.d.ts --config wrangler.home.jsonc --env-interface WrappedEnv` 生成忽略提交的类型。未启动本地 Dev Server，未新增环境密钥文件。
+- 通过 Collector、Worker、项目 TypeCheck、Nuxt 独立 server/node 类型检查、Lint、registry:check、build:home、发布资源检查及 Wrangler dry-run。独立 Worker 检查前用 `pnpm exec wrangler types .wrangler/types/wrapped.d.ts --config wrangler.jsonc --env-interface WrappedEnv` 生成忽略提交的类型。未启动本地 Dev Server，未新增环境密钥文件。
 - 公网检查使用 `pnpm check:skill:http --production --home`、`node scripts/home/check-tasks.mjs`。专用 `scripts/home/check-upload.mjs` 的 `--production-success` 与 `--production-failure` 会新增真实私有合成记录，后者还会产生一条死信，仅用于明确授权的线上验收。两者均不加入默认测试流程。
 
 本阶段结束，未启动 Stage 06.4。

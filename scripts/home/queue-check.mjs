@@ -9,7 +9,7 @@ async function api(path, body) {
   let token
   try {
     token = JSON.parse(execFileSync(process.execPath, ['node_modules/wrangler/bin/wrangler.js',
-      'auth', 'token', '--json', '--config', 'wrangler.home.jsonc'],
+      'auth', 'token', '--json', '--config', 'wrangler.jsonc'],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })).token
   }
   catch { throw new Error('Wrangler authentication failed') }

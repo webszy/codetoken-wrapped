@@ -27,7 +27,7 @@ export default defineNuxtConfig({
   // Nuxt externalizes shared/ in its SSR build. Keep those paths absolute
   // until Nitro bundles them from the project, outside Vite's cache directory.
   vite: { build: { rolldownOptions: { makeAbsoluteExternalsRelative: false } } },
-  nitro: { preset: 'cloudflare-module' },
+  nitro: { preset: 'cloudflare-module', cloudflare: { deployConfig: false } },
   runtimeConfig: {
     creemPaymentEnabled,
     wrangler: { configPath: './wrangler.jsonc', persistDir: './.wrangler/state/v3' },

@@ -272,8 +272,8 @@ PASS 表示本轮复现条件下该缺陷已排除。线上旧版本、真实身
 | `pnpm run build`、`pnpm run build:home` | PASS / PASS。根构建仍有 billing/history.get.ts:48 目标环境 BigInt 及插件耗时警告，Home 不含支付 API |
 | `pnpm run check:release:home` | PASS，重跑 lint、双构建、dry-run 及本地 HTTP 校验。该脚本没有执行远端预检 |
 | `pnpm run db:benchmark:home` | PASS，7 组，见第 7 节 |
-| `pnpm exec wrangler deploy --dry-run --config wrangler.home.jsonc` | PASS，报告的上传包 2,717.02 KiB，gzip 603.90 KiB，dry-run 退出，未发布 |
-| `pnpm exec wrangler types .wrangler/types/wrapped.d.ts --config wrangler.home.jsonc --env-interface WrappedEnv` | 初次本地监听 EPERM，获得沙箱授权后原参数重跑成功 |
+| `pnpm exec wrangler deploy --dry-run --config wrangler.jsonc` | PASS，报告的上传包 2,717.02 KiB，gzip 603.90 KiB，dry-run 退出，未发布 |
+| `pnpm exec wrangler types .wrangler/types/wrapped.d.ts --config wrangler.jsonc --env-interface WrappedEnv` | 初次本地监听 EPERM，获得沙箱授权后原参数重跑成功 |
 | `pnpm exec tsc -p scripts/home/tsconfig.worker.json --noEmit`、同命令 `tsconfig.server.json` | PASS / PASS |
 | `pnpm exec drizzle-kit check --config scripts/home/drizzle.config.ts`、`pnpm run db:check` | PASS / PASS |
 | `node scripts/build-collector.mjs --check`、`node scripts/collection-spec.mjs`、构建后 HTTP 摘要检查 | PASS，Skill/Collector/Prompt/Schema/spec 一致 |

@@ -131,7 +131,7 @@ F01 的反例都通过通用 V1，再由业务校验裁决。旧 All 有 2 行�
 
 **PASS，06.F 隔离回归。** 统计 JSON 上限 110,000 B，整条消息 120,000 B，寄语体 4,096 B。主队列批量 10、并发 2、重试 3；死信队列批量 5、并发 1。Cron 每 10 分钟；代码的在途恢复阈值为 15 分钟。本轮线上控制面回读的主队列及死信配置与候选一致，见第 17 节。
 
-R1–R5 覆盖发送确认丢失、批内单消息重试、末次投递、死信、恢复提示、同内容幂等、摘要冲突、凭证换代、UUID、取消后的迟到投递、有效零值、拒绝空采集及意图序号保护。同一条旧消息重投只保存一次。业务返回 202、queued 或 processing 时仍须等消费后才能拆信。删除冻结触发器和缺任务检查在原报告边界内工作。高峰吞吐量和真实故障时间为 **NOT VERIFIED**。[Worker 配置](../wrangler.home.jsonc) · [06.F 回归](../scripts/wrapped-reliability.test.ts)
+R1–R5 覆盖发送确认丢失、批内单消息重试、末次投递、死信、恢复提示、同内容幂等、摘要冲突、凭证换代、UUID、取消后的迟到投递、有效零值、拒绝空采集及意图序号保护。同一条旧消息重投只保存一次。业务返回 202、queued 或 processing 时仍须等消费后才能拆信。删除冻结触发器和缺任务检查在原报告边界内工作。高峰吞吐量和真实故障时间为 **NOT VERIFIED**。[Worker 配置](../wrangler.jsonc) · [06.F 回归](../scripts/wrapped-reliability.test.ts)
 
 ## 15. Performance
 
@@ -162,7 +162,7 @@ R1–R5 覆盖发送确认丢失、批内单消息重试、末次投递、死信
 | npm run lint / 干净安装后 pnpm run lint | FAIL | 标准入口找不到 eslint，F09；保留原断言及原脚本 |
 | npm run build / 干净安装后 pnpm run build | FAIL | Nitro SSR 的 shared/wrapped 相对导入解析失败，F08 |
 | npm run build:home | PASS | 工作区和干净副本均成功，prepare 筛出 70 项公开文件。构建提示 ES2019 目标下 BigInt 兼容性，老浏览器兼容性未验 |
-| wrangler deploy --dry-run --config wrangler.home.jsonc | PASS | 列出 WRAPPED_DB、REPORT_QUEUE、限流、静态绑定后 dry-run 退出 |
+| wrangler deploy --dry-run --config wrangler.jsonc | PASS | 列出 WRAPPED_DB、REPORT_QUEUE、限流、静态绑定后 dry-run 退出 |
 | Wrangler 本地迁移 / workerd 中断恢复 / 浏览器 | PASS 已列正常场景；FAIL 已列反例 | 见第 4、9、10、12、15 节。浏览器使用临时报表与合成 API，服务测试走真实代码；没有把两者写成同一次生产 E2E |
 
 ## 17. Production Baseline

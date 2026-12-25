@@ -29,7 +29,7 @@
 ## F14 · RESOLVED
 
 - 原版只改已存 JSON 的合法 generatedAt，原摘要不变，0004+0005 仍能提交。现有 [只读预检](../scripts/home/preflight.mjs#L11) 比较原字符串 SHA-256，独立检查 JSON、原 V1、统计一致性、非空来源和年份。历史 All 按已保存正文的可读性校验。另查外键、任务、意图、版本、指针、退役冲突、Report/Share UUID 和唯一性、寄语关联、纳入产品及原寄语摘要。按游标分批，报告标识 100、已存版本 8、寄语 32，最后核对扫描计数。无凭证投影、正文导出、修复写入、自动删除或重签。
-- [迁移入口](../scripts/home/migrate.mjs#L46) 和 [package.json](../package.json) 提供 `pnpm db:preflight:home --local <SQLite文件>` 或 `--remote`。远端由可信执行环境经 [D1 Query API](https://developers.cloudflare.com/api/d1/methods/query/) 在内存处理每页，使用环境提供的 CLOUDFLARE_ACCOUNT_ID 和 CLOUDFLARE_API_TOKEN。只输出聚合数量和错误类别，拒绝异常或不完整读取。不要开启请求体追踪。正式 `pnpm db:migrate:home` 强制重新预检、检查迁移前缀和执行后登记，只向 Wrangler 暂存待执行 SQL。默认 [Wrangler 配置](../wrangler.home.jsonc) 指向无 SQL 的门禁目录，原直接 apply 命令不再执行历史文件。持有数据库写权限者仍能绕过仓库工具，生产应限制直接写权限。
+- [迁移入口](../scripts/home/migrate.mjs#L46) 和 [package.json](../package.json) 提供 `pnpm db:preflight:home --local <SQLite文件>` 或 `--remote`。远端由可信执行环境经 [D1 Query API](https://developers.cloudflare.com/api/d1/methods/query/) 在内存处理每页，使用环境提供的 CLOUDFLARE_ACCOUNT_ID 和 CLOUDFLARE_API_TOKEN。只输出聚合数量和错误类别，拒绝异常或不完整读取。不要开启请求体追踪。正式 `pnpm db:migrate:home` 强制重新预检、检查迁移前缀和执行后登记，只向 Wrangler 暂存待执行 SQL。默认 [Wrangler 配置](../wrangler.jsonc) 指向无 SQL 的门禁目录，原直接 apply 命令不再执行历史文件。持有数据库写权限者仍能绕过仓库工具，生产应限制直接写权限。
 - [预检测试](../scripts/wrapped-preflight.test.ts) 在 0003、0005、0006 的 query_only 下分别通过 34 份、68 版本、34 封信，含历史两来源 All、旧版本及在途预留。合法正文改时、非法 JSON、Schema、统计、指针、任务、意图、信件归属及内容、Share ID 和报告标识损坏均阻止迁移回调，原行无变化。未确认停写拒绝执行，0005 只选择 0006。
 - **07.V 必须验证停写窗口。** 暂停所有写入口、旧生产者、Consumer、DLQ、Cron 和人工写，等待在途写结束后才能设置 WRAPPED_WRITES_FROZEN=confirmed，保持至迁移、登记回读及复核完成。该标记是操作方声明，没有数据库锁保证。中途恢复写入必须停止切换并重新检查。实际生产全量预检、权限、回滚与删除决定重放仍未验证，历史迁移之前的状态也不能由当前检查倒推。
 

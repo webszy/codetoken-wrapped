@@ -9,7 +9,7 @@ import { sendSyntheticFailure } from './queue-check.mjs'
 function remote(sql) {
   try {
     const data = execFileSync(process.execPath, ['node_modules/wrangler/bin/wrangler.js', 'd1', 'execute',
-      'WRAPPED_DB', '--config', 'wrangler.home.jsonc', '--remote', '--command', sql, '--json'],
+      'WRAPPED_DB', '--config', 'wrangler.jsonc', '--remote', '--command', sql, '--json'],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
     return JSON.parse(data).at(-1).results
   }

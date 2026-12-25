@@ -97,7 +97,7 @@
 | 注销账号 | 可通过邮件提出申请。无已验证的账号与 Clerk、报告及寄语联动注销流程 | [认证接入](../scripts/home/server/auth.ts)、[现有业务接口](../scripts/home/server/services/endpoint.ts)、[根目录说明](../README.md) | `NOT IMPLEMENTED` | 明确 Clerk 账户删除与所有报告数据的执行流程和身份核验 |
 | GA4 数据限制 | 既有全站插件已启用，显式上报 pageview 的 path、title、referrer，剔除 query/hash，关闭 Google signals 和广告个性化，但路径仍可能带标识。未核查 GA 控制台增强衡量及数据接收配置 | [现有分析插件](../app/plugins/analytics.client.ts) | `PARTIAL` | 发布前核对控制台及网络事件，对报告路径和来源使用无标识路由模板 |
 | Cookie Consent | 已有 GA4 加载逻辑没有 Cookie 同意门槛或站内 Cookie Settings | [分析插件配置与载入](../app/plugins/analytics.client.ts) | `NOT IMPLEMENTED` | 由运营者核定适用地区、同意要求及相应配置后另案实施 |
-| 跨产品数据隔离 | Wrapped 发布配置使用独立 `WRAPPED_DB`。本次已审 API 按账户取报告，组织级 Cloudflare 权限与其他产品的实际访问未逐项盘点 | [Wrapped Worker 配置](../wrangler.home.jsonc)、[发布构建边界](../scripts/home/nuxt.config.ts)、[本人正文查询](../scripts/home/server/services/report-body.ts) | `PARTIAL` | 确认组织级权限、数据导出和其他产品绑定符合用途承诺 |
+| 跨产品数据隔离 | Wrapped 发布配置使用独立 `WRAPPED_DB`。本次已审 API 按账户取报告，组织级 Cloudflare 权限与其他产品的实际访问未逐项盘点 | [Wrapped Worker 配置](../wrangler.jsonc)、[发布构建边界](../scripts/home/nuxt.config.ts)、[本人正文查询](../scripts/home/server/services/report-body.ts) | `PARTIAL` | 确认组织级权限、数据导出和其他产品绑定符合用途承诺 |
 | 临时凭证及日志保留 | 统计与寄语凭证均为 30 分钟，失效后不再接受新提交。任务元数据可留存，未验证过期摘要、基础设施日志、备份和 DLQ 的整体清除周期 | [凭证签发](../scripts/home/credential.ts)、[寄语作用域](../scripts/home/letters/scope.ts)、[请求及消费者](../scripts/home/consumer.ts) | `PARTIAL` | 记录凭证摘要、日志、DLQ 和备份的保留期限与删除流程 |
 
 ## G. Legal Review Items
@@ -121,7 +121,7 @@
 | `npm run build` | 固定快照重新构建通过。实施前原工作目录一次构建在 Nitro 解析 `shared/wrapped/time.ts` 时失败 |
 | `npm run build:home` | 工作区及固定快照构建通过，包括静态发布目录和资产校验 |
 | Playwright Chrome | 两页各测 5 个视口，10 组通过。首页 5 组原有主视觉、Prompt Bar、Agent 选择器、代码雨及项目推广入口尺寸对比通过 |
-| `wrangler dev --config wrangler.home.jsonc --local` 与本机 HTTP 断言 | 使用合成 Clerk 配置和临时状态目录。访客访问两个协议均为 200，SSR 中含完整 18/19 章节。Canonical、OG、Twitter、robots、Sitemap 和图像 MIME 校验通过 |
+| `wrangler dev --config wrangler.jsonc --local` 与本机 HTTP 断言 | 使用合成 Clerk 配置和临时状态目录。访客访问两个协议均为 200，SSR 中含完整 18/19 章节。Canonical、OG、Twitter、robots、Sitemap 和图像 MIME 校验通过 |
 | `npm run check:skill:http -- http://127.0.0.1:4319 --home` | `/skill.md` 和 `/collector/spec.md` 的资源回读成功。脚本在首页 SSR 找不到 spec 摘要时失败。开工前工作树已改为无预选 Agent，首屏 HTML 在选择前只输出提示占位文案；脚本仍要求首屏出现完整 Prompt 摘要。该失败之后的脚本检查未运行 |
 | HTTPS 第三方链接检查 | Clerk、Cloudflare、Google、OpenAI、Anthropic、Antigravity、Grok、GitHub 共 8 个官方隐私政策 URL 最终响应 200 |
 | `git diff --check` | 通过。依赖声明和锁文件无本阶段修改 |

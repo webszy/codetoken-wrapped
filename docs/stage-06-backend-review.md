@@ -106,7 +106,7 @@ CodeToken Wrapped · 2026-12-23 UTC · [正式站](https://wrapped.codetoken.clo
 
 **三层证据**
 
-1. 源配置 [wrangler.home.jsonc:4–40](../wrangler.home.jsonc#L4) 指向 worker.ts，声明单主队列、单 Consumer、DLQ、WRAPPED_DB 和五个限流绑定。未引入 R2 或额外后端 Worker。
+1. 源配置 [wrangler.home.jsonc:4–40](../wrangler.jsonc#L4) 指向 worker.ts，声明单主队列、单 Consumer、DLQ、WRAPPED_DB 和五个限流绑定。未引入 R2 或额外后端 Worker。
 2. `scripts/home/nuxt.config.ts:84–88` 设置 cloudflare-module、deployConfig=false。生成的 `scripts/home/.output/nitro.json` 确认 Nitro 不另生成部署配置。[prepare.mjs:14–20](../scripts/home/prepare.mjs#L14) 强制检查入口和五项参数。Wrangler dry-run 实际打包包含两类消息分支、会话校验、REPORT_QUEUE 和 D1，gzip 约 519 KiB。预演不证明云端并发设置。
 3. Wrangler 版本和队列信息、Cloudflare 队列 API 在本次审查中独立回读。主队列 `codetoken-wrapped-submissions` 唯一生产者和消费者均为现有 Worker。死信队列 `codetoken-wrapped-dead` 无消费者。两队列保留期均为 345600 秒。主队列积压 0，DLQ 1 条、87,636 字节，与历史验收记录一致，未检查消息身份。
 

@@ -11,7 +11,7 @@ import { findPromptChunk } from '../skill-assets.mjs'
 
 const source = new URL('./.output/public/', import.meta.url)
 const target = new URL('../../dist/home/', import.meta.url)
-const configUrl = new URL('../../wrangler.home.jsonc', import.meta.url)
+const configUrl = new URL('../../wrangler.jsonc', import.meta.url)
 const config = JSON.parse(await readFile(configUrl, 'utf8'))
 const build = JSON.parse(await readFile(new URL('./.output/nitro.json', import.meta.url), 'utf8'))
 assert.equal(build.preset, 'cloudflare-module', 'Expected a Nitro Workers build')

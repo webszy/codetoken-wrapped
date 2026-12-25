@@ -105,7 +105,7 @@
 | `node scripts/build-collector.mjs --check`、`node scripts/collection-spec.mjs` | PASS，4 组合成向量，V1 SHA-256 为 `c44822e88a1ac26c42e14fd14265808e6c0f539679eaed5624f329d63c5f0030`，保持不变 |
 | `pnpm install --frozen-lockfile` | 独立目录 PASS。423 个候选文件逐字节核对，排除编辑器目录和本报告。隔离 HOME、PATH 和包存储，使用离线包文件与索引副本，未复用工作树 node_modules 或构建目录。安装 947 个包，下载 0 个，校验 34,510 个文件 |
 | `pnpm run lint`、`pnpm run build`、`pnpm run build:home` | 工作树及干净副本均 PASS，完整 SSR 与 Home 发布目录均生成 |
-| `pnpm exec wrangler deploy --dry-run --config wrangler.home.jsonc` | 两处均 PASS，Wrangler 4.114.0。工作树 2717.02 KiB / gzip 603.92 KiB，干净副本 2750.13 KiB / gzip 608.42 KiB。未执行部署 |
+| `pnpm exec wrangler deploy --dry-run --config wrangler.jsonc` | 两处均 PASS，Wrangler 4.114.0。工作树 2717.02 KiB / gzip 603.92 KiB，干净副本 2750.13 KiB / gzip 608.42 KiB。未执行部署 |
 | `pnpm run check:release:home` | 两处均 PASS，涵盖 lint、两套构建、dry-run 和本地 HTTP。71 个公开资源，44 个版本化资源、latest.json、26 个稳定资源均通过。5 个 HTML 和 8 个未授权 API 响应符合 private, no-store。网站内 Skill 2.2.0、Collector 1.2.0 及 Prompt 摘要一致 |
 
 ## 9. Stage 07.F Review · 统一回归

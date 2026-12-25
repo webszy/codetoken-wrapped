@@ -14,9 +14,9 @@
 ## 证据和边界
 
 - 使用 pnpm 11.24.0 在临时干净目录离线 frozen-lockfile 安装 947 个包。根构建、标准 lint、专用构建全部成功。工作区中途产生 92 个与 TS/Vue 同名的未跟踪 JS，造成重复导入及 lint 噪声。已移至临时目录保留，移出期间的一次专用构建引用了已移走的 JS，随后从头重跑通过。未修改用户同期的首页、登录及法律页工作。干净副本当时含 70 个白名单文件，最终工作区含 72 个，均另写 _headers。最终 Wrangler dry-run 约 599.20 KiB gzip，未发布。两类构建仍提示 ES2019 目标下 BigInt 兼容性，未验证旧浏览器。
-- 本地运行 `pnpm exec wrangler dev --config wrangler.home.jsonc --local --ip 127.0.0.1 --port 8796` 后执行 [node scripts/home/check-cache.mjs](../scripts/home/check-cache.mjs)。先验证干净副本 43 个哈希文件，随后另验最新工作区 45 个。未验证生产边缘缓存。
+- 本地运行 `pnpm exec wrangler dev --config wrangler.jsonc --local --ip 127.0.0.1 --port 8796` 后执行 [node scripts/home/check-cache.mjs](../scripts/home/check-cache.mjs)。先验证干净副本 43 个哈希文件，随后另验最新工作区 45 个。未验证生产边缘缓存。
 - [请求回归](../scripts/wrapped-owner-boundary.test.ts) 覆盖 POST、DELETE、401、403、429 拒绝时读取次数为零，声明长度超限或非法、缺失或低报、跨块多字节溢出、非法编码与 JSON、原型字段和 1,024 字节合法边界。超限流在第二块停止，未读取第三块。标准上传和寄语读写限制未改。
 - 在临时隔离构建用合成会话替代认证，保留 Worker、Nitro、Owner、D1 实际处理链。Wrangler 4.114.0 dev 代理在分块请求返回 413 后出现 ProxyController / Network connection lost，接续请求收到 500。临时对照移除 reader.cancel 也复现，正式代码保留取消。将原逻辑构建成 Worker 直接在 Miniflare/workerd 和内存 D1 运行，连续九次响应为 POST 413、201、200，DELETE 413、200，旧请求 POST 409，主动重建 201，旧请求 409，DELETE 200。均为 private, no-store。代理断连根因尚未定位，真实 Clerk 和线上网络路径需 07.V 再验。
-- 最终 pnpm test:unit 389/389，test:wrapped 169/169。F.1 的 Collector 60/60，专项复核 42/42。registry:check 最终 9 个组件。为 [Worker 类型检查](../scripts/home/tsconfig.worker.json) 增加两个服务，并用 [专用服务端配置](../scripts/home/tsconfig.server.json) 合并 Nuxt 和 Wrangler 生成类型。干净副本运行 `pnpm exec wrangler types --config wrangler.home.jsonc --env-interface WrappedEnv .wrangler/types/wrapped.d.ts` 后，两项 tsc --noEmit 通过。最终 V1 SHA-256 仍为 `c44822e88a1ac26c42e14fd14265808e6c0f539679eaed5624f329d63c5f0030`。
+- 最终 pnpm test:unit 389/389，test:wrapped 169/169。F.1 的 Collector 60/60，专项复核 42/42。registry:check 最终 9 个组件。为 [Worker 类型检查](../scripts/home/tsconfig.worker.json) 增加两个服务，并用 [专用服务端配置](../scripts/home/tsconfig.server.json) 合并 Nuxt 和 Wrangler 生成类型。干净副本运行 `pnpm exec wrangler types --config wrangler.jsonc --env-interface WrappedEnv .wrangler/types/wrapped.d.ts` 后，两项 tsc --noEmit 通过。最终 V1 SHA-256 仍为 `c44822e88a1ac26c42e14fd14265808e6c0f539679eaed5624f329d63c5f0030`。
 
 仍需生产停写验证、迁移前只读预检和真实账号验证。F03、F07、F10、F16 和年度评级未处理。没有进入 Stage 08。

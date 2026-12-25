@@ -6,18 +6,17 @@ import { collectorDigest, collectorVersion, skillDigest, skillVersion } from '..
 import { schemaDigest, specDigest } from '../app/constants/collection-integrity.ts'
 import { featuredReportUrl } from '../app/constants/featured-report.ts'
 import { reportYear, skillPath } from '../app/constants/prompt.ts'
-import { builtPublic, findPromptChunk } from './skill-assets.mjs'
+import { findPromptChunk } from './skill-assets.mjs'
 
-const home = process.argv.includes('--home')
-const configUrl = new URL(home ? '../wrangler.home.jsonc' : '../wrangler.jsonc', import.meta.url)
+const configUrl = new URL('../wrangler.jsonc', import.meta.url)
 const release = JSON.parse(await readFile(configUrl, 'utf8'))
 const target = process.argv[2]
 if (target !== '--production' && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(target ?? '')) {
   throw new Error('Specify http://127.0.0.1:PORT or --production after deployment')
 }
-const production = home ? 'https://' + release.routes[0].pattern : release.vars.APP_URL
+const production = 'https://' + release.routes[0].pattern
 const origin = target === '--production' ? production : target
-const root = home ? new URL(release.assets.directory + '/', configUrl) : builtPublic
+const root = new URL(release.assets.directory + '/', configUrl)
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
 
 async function get(path, expectedStatus = 200) {
@@ -48,7 +47,7 @@ if (sha256(skill) !== skillDigest || programs.length !== 1 || sha256(programs[0]
 const path = await findPromptChunk([skillDigest, collectorDigest, skillVersion, collectorVersion, skillPath], root)
 const homepage = await get('/')
 const html = await homepage.text()
-if (home) {
+{
   for (const [file, expected] of [['/collector/spec.md', specDigest], ['/collector/report-v1.schema.json', schemaDigest]]) {
     if (sha256(await checkAsset(file)) !== expected || !html.includes(expected)) {
       throw new Error('Mismatched collection contract: ' + file)

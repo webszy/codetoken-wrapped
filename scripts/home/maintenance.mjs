@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { readiness, remoteReader, verifyTarget } from './migrate.mjs'
 
-const config = JSON.parse(readFileSync(new URL('../../wrangler.home.jsonc', import.meta.url)))
+const config = JSON.parse(readFileSync(new URL('../../wrangler.jsonc', import.meta.url)))
 const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token } = process.env
 
 async function request(path, body) {
@@ -18,11 +18,12 @@ async function request(path, body) {
   return data.result
 }
 
-export async function verifyPaused(get, version) {
+async function verifyRuntime(get, version, paused) {
   const worker = '/workers/scripts/' + config.name
   const { deployments } = await get(worker + '/deployments')
   const current = deployments.sort((a, b) => b.created_on.localeCompare(a.created_on))[0].versions
-  if (!version || current.length !== 1 || current[0].version_id !== version || current[0].percentage !== 100) {
+  if (current.length !== 1 || !current[0].version_id || current[0].percentage !== 100
+    || ((paused || version !== undefined) && current[0].version_id !== version)) {
     throw new Error('Unexpected traffic')
   }
   const { bindings } = await get(worker + '/settings')
@@ -31,18 +32,29 @@ export async function verifyPaused(get, version) {
     throw new Error('Unexpected bindings')
   }
   const { schedules } = await get(worker + '/schedules')
-  if (!Array.isArray(schedules) || schedules.length) throw new Error('Cron not paused')
+  const expected = paused ? [] : config.triggers.crons
+  if (!Array.isArray(schedules) || schedules.length !== expected.length
+    || !expected.every(cron => schedules.some(s => s.cron === cron))) throw new Error('Unexpected schedule')
   for (const { queue } of config.queues.consumers) {
     const list = await get('/queues?queue_name=' + encodeURIComponent(queue))
     const id = list.find(q => q.queue_name === queue)?.queue_id
     if (!/^[0-9a-f]{32}$/.test(id)) throw new Error('Missing queue')
     const q = await get('/queues/' + id)
     const [consumer] = q.consumers
-    if (q.queue_name !== queue || q.queue_id !== id || q.settings.delivery_paused !== true
+    if (q.queue_name !== queue || q.queue_id !== id || (q.settings.delivery_paused ?? false) !== paused
       || q.consumers.length !== 1 || (consumer.script ?? consumer.service) !== config.name) {
-      throw new Error('Queue not paused')
+      throw new Error('Unexpected queue state')
     }
   }
+  return current[0].version_id
+}
+
+export function verifyPaused(get, version) {
+  return verifyRuntime(get, version, true)
+}
+
+export function checkOnline(version, get = request) {
+  return verifyRuntime(get, version, false)
 }
 
 export async function checkWindow(unlock = false) {

@@ -186,7 +186,7 @@
 | `lint` | FAIL 脚本 / PASS 同配置 ESLint | 固定 pnpm 运行 `lint` 报 `eslint: command not found`。直接调用现有虚拟依赖库 ESLint 10.7.0 的 `bin/eslint.js .` 退出 0。原失败保留，见 F09 |
 | `build` 根项目 | FAIL | 两次均在 Nitro SSR 打包阶段找不到 `shared/wrapped` 相对导入，一次为 `consistency.ts`，另一次为 `accounting.ts`。见 F08 |
 | `build:home` 实际 Wrapped 生产目标 | PASS | 工作区与干净 HEAD 分别构建通过，当前工作区产出 61 个公开文件 |
-| 正式配置 Wrangler dry-run | PASS | `wrangler deploy --dry-run --config wrangler.home.jsonc --outdir <临时目录>`，Worker 2,603.37 KiB / gzip 575.77 KiB，退出 0。根配置 `deploy:check` 的前置根构建失败，后续通用 dry-run 为 BLOCKED |
+| 正式配置 Wrangler dry-run | PASS | `wrangler deploy --dry-run --config wrangler.jsonc --outdir <临时目录>`，Worker 2,603.37 KiB / gzip 575.77 KiB，退出 0。根配置 `deploy:check` 的前置根构建失败，后续通用 dry-run 为 BLOCKED |
 | `check:skill:http --production --home` | FAIL 工作区 / PASS 干净 HEAD | 两轮对照见第 11 节；没有跳过原脚本中的失败断言 |
 | End-to-End | PASS 隔离分段 / BLOCKED 生产完整链路 | 无单独 `test:e2e` package 脚本。执行现有 Collector E2E、Prompt→上传→消费→保存用例，另做第 9 节个人页面双视口交互、实际 PNG 下载与解码 |
 

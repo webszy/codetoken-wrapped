@@ -35,7 +35,7 @@
 
 ### F04 · 发布目录和响应缓存
 
-[Wrangler](../wrangler.home.jsonc) 将 ASSETS 绑定到 `dist/home`。旧脚本按白名单复制静态文件，未携带 Nitro 在 `scripts/home/.output/public` 生成的 197 字节 `_headers`。用旧版整理脚本构建后确认文件缺失，实际请求 JS 和 CSS 均返回 200、`public, max-age=0, must-revalidate`。
+[Wrangler](../wrangler.jsonc) 将 ASSETS 绑定到 `dist/home`。旧脚本按白名单复制静态文件，未携带 Nitro 在 `scripts/home/.output/public` 生成的 197 字节 `_headers`。用旧版整理脚本构建后确认文件缺失，实际请求 JS 和 CSS 均返回 200、`public, max-age=0, must-revalidate`。
 
 [prepare.mjs](../scripts/home/prepare.mjs#L59) 继续在最终目录生成互不重叠的精确路径规则。只接受当前构建的 JS、CSS、字体、图片命名形式和 latest 指向的唯一 UUID 元数据。校验 latest 与 meta 的 ID 一致，拒绝从手写 public 目录占用 `_nuxt` 命名空间。避免通配规则将长期缓存同时施加给 latest。静态资产与 Worker 生成的动态响应分开验证，规则语义参见 [Cloudflare 静态资源响应头说明](https://developers.cloudflare.com/workers/static-assets/headers/)。
 
@@ -62,7 +62,7 @@ pnpm run check:release:home
 pnpm run lint
 pnpm run build
 pnpm run build:home
-pnpm exec wrangler deploy --dry-run --config wrangler.home.jsonc
+pnpm exec wrangler deploy --dry-run --config wrangler.jsonc
 node scripts/home/check-release.mjs
 ```
 
@@ -104,7 +104,7 @@ node scripts/home/check-release.mjs
 | `pnpm run lint` | PASS，项目内 `node_modules/.bin/eslint` 为 10.7.0 |
 | `pnpm run build` | PASS，SSR、Nitro、构建前后 Skill 校验均完成 |
 | `pnpm run build:home` | PASS，cloudflare-module，最终发布清单与规则检查通过 |
-| `pnpm exec wrangler deploy --dry-run --config wrangler.home.jsonc` | PASS，最终 2740.12 KiB，gzip 607.44 KiB。识别 ASSETS、D1、Queue 和限流绑定，显示 `--dry-run: exiting now.` |
+| `pnpm exec wrangler deploy --dry-run --config wrangler.jsonc` | PASS，最终 2740.12 KiB，gzip 607.44 KiB。识别 ASSETS、D1、Queue 和限流绑定，显示 `--dry-run: exiting now.` |
 | `pnpm run test:unit` | PASS，393/393，36 个套件，零跳过 |
 | `pnpm run test:collector`、`pnpm run test:wrapped` | PASS，61/61、172/172，已包含在全量计数中 |
 | `pnpm run typecheck`、`pnpm run typecheck:collector` | PASS |
@@ -118,7 +118,7 @@ node scripts/home/check-release.mjs
 
 ```sh
 mkdir -p .wrangler/types
-pnpm exec wrangler types --config wrangler.home.jsonc --env-interface WrappedEnv .wrangler/types/wrapped.d.ts
+pnpm exec wrangler types --config wrangler.jsonc --env-interface WrappedEnv .wrangler/types/wrapped.d.ts
 pnpm exec tsc -p scripts/home/tsconfig.worker.json --noEmit
 pnpm exec tsc -p scripts/home/tsconfig.server.json --noEmit
 ```

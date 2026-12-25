@@ -1,12 +1,12 @@
 // Smoke-test a freshly built release with the pinned CLI and throwaway local bindings.
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { checkWindow } from './maintenance.mjs'
+import { checkOnline, checkWindow } from './maintenance.mjs'
 import { once } from 'node:events'
 import { cp, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { guardedDeployment } from './release-gate.mjs'
+import { guardedDeployment, packagedConfig } from './release-gate.mjs'
 import { initLocal, remoteReader, verifyTarget } from './migrate.mjs'
 import { promisify } from 'node:util'
 
@@ -14,14 +14,18 @@ const run = promisify(execFile)
 const host = '127.0.0.1:8796'
 const origin = 'http://' + host
 const cli = 'node_modules/wrangler/bin/wrangler.js'
-const configPath = 'wrangler.home.jsonc'
+const configPath = 'wrangler.jsonc'
 const config = JSON.parse(await readFile(configPath, 'utf8'))
-const deploy = process.argv[2] === '--deploy'
-if ((deploy && process.env.npm_lifecycle_event !== 'deploy:home') || process.argv.length !== (deploy ? 3 : 2)) throw new Error('Unexpected arguments')
+const maintenance = process.argv[2] === '--maintenance'
+const deploy = maintenance || process.argv[2] === '--deploy'
+const script = maintenance ? 'deploy:maintenance' : 'deploy'
+if ((deploy && process.env.npm_lifecycle_event !== script) || process.argv.length !== (deploy ? 3 : 2)) throw new Error('Unexpected arguments')
 const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token, ...localEnv } = process.env
 const checkTarget = () => {
   verifyTarget(account, config)
-  if (!token || process.env.WRAPPED_WRITES_FROZEN !== 'confirmed') throw new Error('Maintenance window required')
+  if (!token) throw new Error('Missing Cloudflare credentials')
+  if (maintenance && process.env.WRAPPED_WRITES_FROZEN !== 'confirmed') throw new Error('Maintenance window required')
+  if (!maintenance && process.env.WRAPPED_WRITES_FROZEN) throw new Error('Unexpected maintenance flag')
 }
 
 const temp = await mkdtemp(join(tmpdir(), 'wrapped-release-'))
@@ -71,10 +75,7 @@ async function verifyBuild() {
   if (modules.length !== 1) throw new Error('Expected the OG renderer module')
   for (const name of modules) await copyFile(join(out, name), join(temp, 'code', name))
   await cp('dist/home', join(temp, 'assets'), { recursive: true })
-  await writeFile(packaged, JSON.stringify({
-    // Restore the canonical schedule separately after smoke and ordered queue recovery.
-    ...config, triggers: { crons: [] }, main: './code/worker.mjs', base_dir: './code', assets: { ...config.assets, directory: './assets' },
-  }))
+  await writeFile(packaged, JSON.stringify(packagedConfig(config, maintenance)))
   await command([cli, 'deploy', '--dry-run', '--no-bundle', '--config', packaged])
   const digest = await fingerprint()
   await smoke()
@@ -111,7 +112,7 @@ async function smoke() {
       }
     })
   })
-  for (const args of [['scripts/check-skill-http.mjs', origin, '--home'], ['scripts/home/check-cache.mjs']]) {
+  for (const args of [['scripts/check-skill-http.mjs', origin], ['scripts/home/check-cache.mjs']]) {
     const { stdout } = await run(process.execPath, args, { env: localEnv })
     process.stdout.write(stdout)
   }
@@ -119,10 +120,13 @@ async function smoke() {
 
 try {
   if (deploy) {
+    checkTarget()
+    const previous = maintenance ? undefined : await checkOnline(process.env.WRAPPED_PREVIOUS_VERSION)
     await guardedDeployment({
-      checkTarget, verifyBuild, read: remoteReader(), maintenance: true,
+      checkTarget, verifyBuild, read: remoteReader(), maintenance,
       async publish(digest) {
-        await checkWindow()
+        if (maintenance) await checkWindow()
+        else await checkOnline(previous)
         if (await fingerprint() !== digest) throw new Error('Artifact changed')
         await command([cli, 'deploy', '--no-bundle', '--config', packaged], process.env)
       },
@@ -133,7 +137,9 @@ try {
 catch (error) {
   const reasons = ['MIGRATION_REQUIRED', 'INVALID_HISTORY', 'INVALID_HOME_CONTROL', 'SCHEMA_MISMATCH',
     'TARGET_MISMATCH', 'WRITE_FENCE_REQUIRED', 'Artifact changed', 'INVALID_JOURNAL', 'Maintenance window required', 'Local Wrangler startup timed out',
-    'Local Wrangler exited before startup', 'Config changed', 'Release command failed']
+    'Local Wrangler exited before startup', 'Config changed', 'Release command failed', 'Unexpected maintenance flag',
+    'Unexpected traffic', 'Unexpected bindings', 'Unexpected schedule', 'Unexpected queue state', 'Missing queue',
+    'Missing Cloudflare credentials', 'Control plane unavailable', 'Invalid control response']
   console.error('WRAPPED_RELEASE_BLOCKED', reasons.includes(error.message) ? error.message : 'Check verification output')
   process.exitCode = 1
 }

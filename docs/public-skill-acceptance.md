@@ -4,7 +4,7 @@
 
 ## 静态版公网验收
 
-Cloudflare Worker 为 `codetoken-wrapped`，版本为 `be2298d5-92fd-4cae-b0e2-b2b39655f09f`。使用[独立发布配置](../wrangler.home.jsonc)及[自定义域名](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)。未启用 workers.dev 或版本预览地址。发布前确认目标域没有已有 Worker 绑定，公共 DNS 查询为 NXDOMAIN。当前账户无权直接列出 DNS 记录。
+Cloudflare Worker 为 `codetoken-wrapped`，版本为 `be2298d5-92fd-4cae-b0e2-b2b39655f09f`。使用[独立发布配置](../wrangler.jsonc)及[自定义域名](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)。未启用 workers.dev 或版本预览地址。发布前确认目标域没有已有 Worker 绑定，公共 DNS 查询为 NXDOMAIN。当前账户无权直接列出 DNS 记录。
 
 本次从现有首页、wrapped 布局、组件、样式、字体、图标和站点分析插件制作隔离的 [Nuxt 静态构建](https://nuxt.com/docs/4.x/getting-started/prerendering)。只在发布副本中移除了登录弹窗和指向未发布报告的入口。未复制项目环境文件、服务端代码、报告数据或其他页面。使用 [Workers 静态资源](https://developers.cloudflare.com/workers/static-assets/get-started/) 部署，不绑定 D1、Clerk、支付或其他业务服务。
 

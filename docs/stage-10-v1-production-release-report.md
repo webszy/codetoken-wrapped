@@ -22,7 +22,7 @@
 
 仓库 [webszy/codetoken-wrapped](https://github.com/webszy/codetoken-wrapped) 的 main 基线为 [a3d19b4](https://github.com/webszy/codetoken-wrapped/commit/a3d19b4c9fd149e18d2ebeda9ec2997305b032ef)。交付依据是**500 项文件的冻结快照及实际发布包**。快照含未提交的 Stage 08–09 源码、SQL、快照、字体、依赖和本次两处发布调整。单独检出该提交无法复现本次上线内容。
 
-- 仅使用 [wrangler.home.jsonc](../wrangler.home.jsonc) 和独立 Home 产物。快照内另一应用的 `wrangler.jsonc` 取自基线，不使用现场并行编辑的根配置。未包含本机环境文件、依赖目录、缓存、`.openidea/` 或本报告。
+- 仅使用 [wrangler.home.jsonc](../wrangler.jsonc) 和独立 Home 产物。快照内另一应用的 `wrangler.jsonc` 取自基线，不使用现场并行编辑的根配置。未包含本机环境文件、依赖目录、缓存、`.openidea/` 或本报告。
 - 现场工作树后来出现新的 OG 字体、预览渲染及相关构建改动，未混入正式制品。未覆盖并行工作，未创建或推送 Git 提交。
 - 受限本机目录 `.wrangler/recovery/stage10-20261225/` 由 Git 忽略。保存 `manifest.sha256`、`source.tar.gz`、`artifact.tar.gz`、`deployed.json` 与独立恢复记录。归档展开后 500/500 项摘要一致，制品中的 Worker、WASM、配置和静态资源均逐字节匹配。
 

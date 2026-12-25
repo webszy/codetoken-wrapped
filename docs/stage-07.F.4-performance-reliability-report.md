@@ -19,7 +19,7 @@
 原审查发现 H3 先读完整正文再限流，Nitro 的适配器还可能提前缓冲写请求。进入 F.4 时，[Worker](../scripts/home/worker.ts#L10) 已先分流两种凭证提交，[forNitro](../scripts/home/owner-request.ts#L7) 用无正文的请求交给 Nitro，把原始流保留在本次请求的非枚举 Symbol 上。[Owner 入口](../scripts/home/server/services/endpoint.ts#L25) 已在读流前限流，但声明长度检查仍在扣额度之后。本轮把它移到请求头阶段，声明和流式上限共用一个常量。
 
 1. Clerk session 和用户 ID → 路由参数 → 固定 Origin → JSON 类型 → 原始请求及声明长度。非数字长度 400，声明超过 1,024 字节即 413。
-2. 使用现有 [TASK_MUTATE](../wrangler.home.jsonc#L46)，每用户每 60 秒 10 次。超额返回 429 和 Retry-After 60。读请求仍用 TASK_READ。检查 D1 绑定是否可用不会发起查询。
+2. 使用现有 [TASK_MUTATE](../wrangler.jsonc#L46)，每用户每 60 秒 10 次。超额返回 429 和 Retry-After 60。读请求仍用 TASK_READ。检查 D1 绑定是否可用不会发起查询。
 3. [readJson](../scripts/home/request.ts#L10) 使用固定 1,024 字节缓冲区，逐块检查实际字节数。恰好填满时仍需辨别 EOF 或第一个多余字节。超限块不写入缓冲区，立即取消流，不继续拉取。底层可一次交付大块，1,024 指应用累计保存的正文上限。
 4. 通过后才严格解码 UTF-8、解析 JSON、验证业务字段和执行数据库操作。失败沿用 `{ success: false, data: null, code }` 和 private, no-store。
 
@@ -146,7 +146,7 @@ SEARCH report_submissions USING INDEX submissions_report_version (report_id=?)
 | `node scripts/build-collector.mjs --check`、`node scripts/collection-spec.mjs` | PASS，4 组合成向量，V1 SHA-256 保持 `c44822e88a1ac26c42e14fd14265808e6c0f539679eaed5624f329d63c5f0030` |
 | `pnpm run lint` | 首次发现新测试的两个 void 泛型问题，改用布尔完成信号后原命令 PASS |
 | `pnpm run build`、`pnpm run build:home` | PASS，根 SSR 和 Home 均成功 |
-| `pnpm exec wrangler deploy --dry-run --config wrangler.home.jsonc` | PASS，2713.60 KiB，gzip 603.02 KiB，dry-run 后退出 |
+| `pnpm exec wrangler deploy --dry-run --config wrangler.jsonc` | PASS，2713.60 KiB，gzip 603.02 KiB，dry-run 后退出 |
 | `pnpm run check:release:home` | PASS，串行覆盖上述 lint、两套构建和 dry-run，再验证最终产物与本地 HTTP。Skill 2.2.0、Collector 1.2.0、网站摘要一致。44 个版本化资源、latest.json、26 个稳定资源，5 个 HTML 和 8 个未授权 API 的缓存检查均通过 |
 
 ## 7. 验证边界

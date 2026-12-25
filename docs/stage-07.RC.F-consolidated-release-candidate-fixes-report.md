@@ -203,10 +203,10 @@ f2607f48ecb1f16982996ab385a93abdafe1e3e5222411f2ec61b2d740ddda01  scripts/home/d
 | `pnpm run lint`、`pnpm run registry:check` | PASS，9 组件 | PASS，9 组件 |
 | `node scripts/build-collector.mjs --check`、`node scripts/collection-spec.mjs` | PASS，4 向量 | PASS，4 向量 |
 | `pnpm exec drizzle-kit check --config scripts/home/drizzle.config.ts`、`pnpm run db:check` | PASS | PASS |
-| `pnpm exec wrangler types .wrangler/types/wrapped.d.ts --config wrangler.home.jsonc --env-interface WrappedEnv` | PASS | PASS |
+| `pnpm exec wrangler types .wrangler/types/wrapped.d.ts --config wrangler.jsonc --env-interface WrappedEnv` | PASS | PASS |
 | `pnpm exec tsc -p scripts/home/tsconfig.worker.json --noEmit`、同目录 `tsconfig.server.json` | PASS | PASS |
 | `pnpm run build`、`pnpm run build:home` | PASS | PASS |
-| `pnpm exec wrangler deploy --dry-run --config wrangler.home.jsonc` | PASS | PASS |
+| `pnpm exec wrangler deploy --dry-run --config wrangler.jsonc` | PASS | PASS |
 | `pnpm run check:release:home`、`pnpm run db:benchmark:home` | PASS | PASS |
 | `git diff --check` | PASS | 源码归档无 .git，逐文件复核清单 |
 

@@ -84,7 +84,7 @@ Wrangler dry-run 初始工作树为 2822.84 KiB，gzip 626.71 KiB。最终为 55
 node --test scripts/wrapped-{og,official-demo,sharing,engagement}.test.ts
 pnpm run build:home
 node scripts/home/prepare.mjs --check
-pnpm exec wrangler deploy --config wrangler.home.jsonc --dry-run
+pnpm exec wrangler deploy --config wrangler.jsonc --dry-run
 ```
 
 ## 修改文件清单

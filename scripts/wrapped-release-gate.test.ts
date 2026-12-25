@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
-import { guardedDeployment } from './home/release-gate.mjs'
+import { guardedDeployment, packagedConfig } from './home/release-gate.mjs'
 import { guardedMigration, readiness, remoteReader, verifyTarget } from './home/migrate.mjs'
 import { history, migrations } from './home/migration-benchmark.mjs'
 import { preflight } from './home/preflight.mjs'
@@ -106,7 +106,7 @@ test('the release gate checks the deployed schema, identity, journal and data be
   const db = await history(8, 'varied')
   t.after(() => db.close())
   upgrade(db, 4, 6)
-  const config = JSON.parse(readFileSync('wrangler.home.jsonc', 'utf8'))
+  const config = JSON.parse(readFileSync('wrangler.jsonc', 'utf8'))
   let published = 0
   const release = (fault = '') => guardedDeployment({
     checkTarget() {
@@ -270,13 +270,33 @@ test('maintenance publish requires the actual D1 fence and leaves it set through
   assert.equal(await readiness(read, quiet), false)
 })
 
+test('the single Wrapped configuration preserves scheduling for online releases only', () => {
+  assert.deepEqual(readdirSync('.').filter(file => /^wrangler(?:\..+)?\.(jsonc?|toml)$/.test(file)), ['wrangler.jsonc'])
+  const config = JSON.parse(readFileSync('wrangler.jsonc', 'utf8'))
+  const { scripts } = JSON.parse(readFileSync('package.json', 'utf8'))
+  assert.equal(scripts.deploy, 'node scripts/home/check-release.mjs --deploy')
+  assert.equal(scripts['deploy:check'], 'node scripts/home/check-release.mjs')
+  assert.equal(scripts['deploy:maintenance'], 'node scripts/home/check-release.mjs --maintenance')
+  assert.equal(config.name, 'codetoken-wrapped')
+  assert.equal(config.main, './scripts/home/worker.ts')
+  assert.equal(config.assets.directory, './dist/home')
+  assert.equal(config.keep_vars, true)
+  assert.equal(config.d1_databases[0].binding, 'WRAPPED_DB')
+  assert.equal(config.d1_databases[0].migrations_dir, 'scripts/home/guarded-migrations')
+  const online = packagedConfig(config, false)
+  const maintenance = packagedConfig(config, true)
+  assert.deepEqual(online.triggers.crons, ['*/10 * * * *'])
+  assert.deepEqual(online.queues, config.queues)
+  assert.deepEqual(maintenance, { ...online, triggers: { crons: [] } })
+})
+
 test('maintenance requires all traffic on the expected version, matching bindings and both paused queues', async () => {
-  const { verifyPaused } = await import('./home/maintenance.mjs')
-  const config = JSON.parse(readFileSync('wrangler.home.jsonc', 'utf8'))
+  const { checkOnline, verifyPaused } = await import('./home/maintenance.mjs')
+  const config = JSON.parse(readFileSync('wrangler.jsonc', 'utf8'))
   const queues = config.queues.consumers.map(({ queue }: { queue: string }, i: number) => ({
     queue_name: queue, queue_id: String(i).repeat(32), settings: { delivery_paused: true }, consumers: [{ script: config.name }],
   }))
-  const schedules: string[] = []
+  const schedules: { cron: string }[] = []
   const get = (path: string) => {
     if (path.endsWith('/deployments')) return { deployments: [{ versions: [{ version_id: 'v2', percentage: 100 }] }] }
     if (path.endsWith('/settings')) return { bindings: [
@@ -294,6 +314,13 @@ test('maintenance requires all traffic on the expected version, matching binding
     await assert.rejects(verifyPaused(get, 'v2'))
     q.settings.delivery_paused = true
   }
-  schedules.push('*/10 * * * *')
+  await assert.rejects(checkOnline(undefined, get), /Unexpected schedule/)
+  schedules.push({ cron: '*/10 * * * *' })
   await assert.rejects(verifyPaused(get, 'v2'))
+  await assert.rejects(checkOnline(undefined, get), /Unexpected queue state/)
+  for (const q of queues) q.settings.delivery_paused = false
+  assert.equal(await checkOnline(undefined, get), 'v2')
+  await assert.rejects(checkOnline('old', get), /Unexpected traffic/)
+  queues[1].settings.delivery_paused = true
+  await assert.rejects(checkOnline('v2', get), /Unexpected queue state/)
 })

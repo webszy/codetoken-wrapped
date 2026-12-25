@@ -61,19 +61,19 @@ pnpm collect:wrapped --agent codex --year 2026 --timezone Asia/Shanghai
 
 ## 公开 Skill 与发布验收
 
-线上 Worker `codetoken-wrapped` 使用[独立 Nuxt 配置](scripts/home/nuxt.config.ts)和 [wrangler.home.jsonc](wrangler.home.jsonc)。Nuxt 4.5.2 和 Nitro 2.13.4 以 `cloudflare-module` 构建服务端入口 `scripts/home/.output/server/index.mjs`。[首页](https://wrapped.codetoken.cloud/)和[示例报告](https://wrapped.codetoken.cloud/report/WalterAIBuilder)由 Worker 按请求渲染，HTML 禁止缓存。[featuredReportUrl](app/constants/featured-report.ts) 指定精选示例，个人报告使用 /report/2026 并携带任务参数。登录后访问当前版本、历史版本和恢复任务的流程见 [Stage 07.7](docs/stage-07.7-report-access-version-management-report.md)。
+线上 Worker `codetoken-wrapped` 使用[独立 Nuxt 配置](scripts/home/nuxt.config.ts)和 [wrangler.jsonc](wrangler.jsonc)。Nuxt 4.5.2 和 Nitro 2.13.4 以 `cloudflare-module` 构建服务端入口 `scripts/home/.output/server/index.mjs`。[首页](https://wrapped.codetoken.cloud/)和[示例报告](https://wrapped.codetoken.cloud/report/WalterAIBuilder)由 Worker 按请求渲染，HTML 禁止缓存。[featuredReportUrl](app/constants/featured-report.ts) 指定精选示例，个人报告使用 /report/2026 并携带任务参数。登录后访问当前版本、历史版本和恢复任务的流程见 [Stage 07.7](docs/stage-07.7-report-access-version-management-report.md)。
 
 [发布脚本](scripts/home/prepare.mjs)将 Skill、采集规范、V1 Schema 和所需资源复制到 `dist/home`。[Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/) 优先分发静态资源。[正式 Worker 入口](scripts/home/worker.ts)处理提交、Queue 和定时对账，其他请求交给 Nitro。保留 `ASSETS` 和专用 D1 的 `WRAPPED_DB` 绑定。首页沿用 [Stage 07.1](docs/stage-07-1-dynamic-prompt.md) 的任务生命周期。[Stage 07.2](docs/stage-07.2-dual-mode-collection-report.md) 只在专属 Prompt 中增加提交步骤。公开预览和 Dev 仍只在本地采集。
 
 - 编辑 `public/collector/spec.md` 前五节后运行 `pnpm collection:spec`，用官方实现更新第六节的合成样例、V1 字节副本、统一 Skill 和前端摘要。Skill 模板通过占位符嵌入同一份规范，避免手动同步。旧版 `public/collector/schema.json` 只适用于 Codex v0.1。
 - `pnpm test:wrapped` 和 `pnpm test:unit` 的独立对照用例需要 Python 3.9+ 和本机时区数据，无第三方包。该要求仅用于开发验收，用户的 Agent Mode 可选择本机可用语言。
-- `pnpm build:home` 校验 Skill、规范、Schema、Prompt 摘要、登录组件、Worker 入口和静态目录。用 `pnpm exec wrangler deploy --config wrangler.home.jsonc --dry-run` 检查发布包。
+- `pnpm build:home` 校验 Skill、规范、Schema、Prompt 摘要、登录组件、Worker 入口和静态目录。用 `pnpm exec wrangler deploy --config wrangler.jsonc --dry-run` 检查发布包。
 - 本地开发使用 `pnpm dev`。该模式不加载 Clerk，不需要密钥文件。生产包必须运行在配置了 Clerk 的 Worker 上。
-- 在同一发布目录运行 `pnpm check:skill:http --production --home`，用本次产物核对报告、Skill 和前端脚本。脚本还会检查未发布年份的 Nitro 404 响应以及未开放的路径。此前的客户端实测范围见 [Stage 03.6 验收记录](docs/public-skill-acceptance.md)。
+- 在同一发布目录运行 `pnpm check:skill:http --production`，用本次产物核对报告、Skill 和前端脚本。脚本还会检查未发布年份的 Nitro 404 响应以及未开放的路径。此前的客户端实测范围见 [Stage 03.6 验收记录](docs/public-skill-acceptance.md)。
 
-在 Cloudflare Dashboard 的 `codetoken-wrapped` 生产设置中，使用“添加变量”设置运行时变量，勾选“密钥”可添加 Secret。使用“添加绑定”连接资源。已设置 [`keep_vars: true`](https://developers.cloudflare.com/workers/wrangler/configuration/#source-of-truth) 以便发布时保留控制台变量。以后添加资源绑定时，也要将绑定配置同步到 `wrangler.home.jsonc`。不要将密钥值写入仓库。
+在 Cloudflare Dashboard 的 `codetoken-wrapped` 生产设置中，使用“添加变量”设置运行时变量，勾选“密钥”可添加 Secret。使用“添加绑定”连接资源。已设置 [`keep_vars: true`](https://developers.cloudflare.com/workers/wrangler/configuration/#source-of-truth) 以便发布时保留控制台变量。以后添加资源绑定时，也要将绑定配置同步到 `wrangler.jsonc`。不要将密钥值写入仓库。
 
-完整应用另用 `pnpm deploy:check` 核对生成文件、Nuxt 构建产物和首页 Prompt 的版本与摘要，再运行 Wrangler 发布演练。使用 `pnpm check:skill:http http://127.0.0.1:18736` 核对该端口上正在运行的本地 Worker。完整应用的 `wrangler.jsonc` 仍配置了不同的 Worker，切换前请核对域名归属。
+本地 Worker 预览使用 `pnpm preview:worker`。在同一构建目录中运行 `pnpm check:skill:http http://127.0.0.1:8787` 可检查预览服务。带完整本地 D1、模拟 Clerk 绑定和匿名访问检查的验收请运行 `pnpm deploy:check`。
 
 ## 年度报告 V1 数据协议
 
@@ -83,7 +83,15 @@ pnpm collect:wrapped --agent codex --year 2026 --timezone Asia/Shanghai
 
 ## Wrapped 发布顺序
 
-只使用 [Home 配置](wrangler.home.jsonc) 的 `codetoken-wrapped`、`WRAPPED_DB` 和 `dist/home`。根目录 `wrangler.jsonc`、`pnpm deploy`、`db:deploy` 及商品种子属于另一应用，不得用于 Wrapped。不要把两个 Worker 绑定到同一个生产域名。
+[根目录 wrangler.jsonc](wrangler.jsonc) 是唯一的 Wrangler 源配置，目标为 `codetoken-wrapped`，使用 `scripts/home/worker.ts`、`dist/home` 和 `WRAPPED_DB`。旧阶段报告中的文件名和校验和记录当时的快照，现行命令以本节为准。打包器和迁移工具在临时目录生成的配置均由该源配置派生。
+
+| 命令 | 用途 |
+| --- | --- |
+| `pnpm build` | 构建 Wrapped，沿用 `build:home` |
+| `pnpm cf-typegen` | 生成 Worker 和服务端共用的 WrappedEnv 类型 |
+| `pnpm deploy:check` | 工程验收、两次 dry-run 和本地 HTTP 检查，不发布 |
+| `pnpm deploy` | 在线发布，保留当前写入和后台调度 |
+| `pnpm run deploy:maintenance` | 仅限已完成阻写和暂停调度的维护窗口，兼容原命令 `pnpm run deploy:home` |
 
 ### 隔离验收
 
@@ -103,12 +111,11 @@ node scripts/collection-spec.mjs
 pnpm exec drizzle-kit check --config scripts/home/drizzle.config.ts
 pnpm run db:check
 pnpm run build
-pnpm run build:home
-pnpm exec wrangler types .wrangler/types/wrapped.d.ts --config wrangler.home.jsonc --env-interface WrappedEnv
+pnpm cf-typegen
 pnpm exec tsc -p scripts/home/tsconfig.worker.json --noEmit
 pnpm exec tsc -p scripts/home/tsconfig.server.json --noEmit
-pnpm exec wrangler deploy --dry-run --config wrangler.home.jsonc
-pnpm run check:release:home
+pnpm exec wrangler deploy --dry-run --config wrangler.jsonc
+pnpm deploy:check
 pnpm run db:benchmark:home
 node scripts/home/check-envelope-tabs.mjs
 git diff --check
@@ -116,14 +123,28 @@ git diff --check
 
 `node scripts/home/migrate.mjs --init-local` 在临时目录建立全新本地 D1 并打印路径。在该目录中找到业务 SQLite 文件后，可对文件运行 `pnpm run db:preflight:home --local <file>` 和 `pnpm run db:readiness:home --local <file>`。本地发布检查在回环端口 8796 和 9896 使用临时绑定和模拟身份配置，不依赖生产库已升级。首页、示例、隐私与条款为 SSR，哈希资源长期缓存，稳定 Skill、规范和 Schema 必须重新验证。
 
-### 正式环境，只由已授权发布人员操作
+### 生产在线发布
+
+适用于数据库已就绪、消息协议和新旧代码兼容的更新。以受保护的进程环境提供 `CLOUDFLARE_ACCOUNT_ID` 和 `CLOUDFLARE_API_TOKEN`，需要读取 Worker 设置、流量、Cron、队列和 D1 以及发布 Worker 的权限。保留 Cloudflare 中的 Clerk 绑定和 `ADMIN_USER_IDS`。可用 `WRAPPED_PREVIOUS_VERSION` 指定期望的当前版本。不要设置维护窗口变量。
+
+```sh
+pnpm deploy
+pnpm check:skill:http --production
+pnpm run db:readiness:home --remote
+```
+
+发布前后核对正式域名、单一版本 100% 流量和队列投递。脚本在构建前记录当前版本，验证本地制品，核查生产 D1 结构、登记、数据与写入开关，发布前复查版本、绑定、队列、Cron 及制品摘要。若有待迁移版本、数据库阻写或调度暂停，在线发布会停止。发布命令不执行迁移或变更写入开关。
+
+### 维护窗口发布
+
+涉及不兼容变更或生产迁移时，按以下顺序操作。
 
 1. 固化同一份已验收候选及锁文件。通过受保护进程环境提供 `CLOUDFLARE_ACCOUNT_ID` 和 `CLOUDFLARE_API_TOKEN`，不要写入仓库、命令行或日志。为只读检查、迁移和发布分别使用适当的最小权限。核对 Home 目标。账户、Worker、绑定和数据库标识的联合指纹在 [migrate.mjs](scripts/home/migrate.mjs) 固定，迁移目标变更需代码审查。
 2. 先执行 `pnpm run db:preflight:home --remote` 和 `pnpm run db:readiness:home --remote`。前者检查历史内容及关联，后者还核对目标、登记和按迁移重建的结构。若只缺待应用版本，就绪检查应以 MIGRATION_REQUIRED 退出。其他失败先查原因，不允许跳过。不要手动重放 0004 或 0005。
 3. 预约维护窗口，暂停并行发布和人工写。临时阻止全部 Owner 写、统计及寄语 submit，包括旁路域名。等待旧 HTTP 请求完成，对账预留、在途任务、主队列、延迟重试和 DLQ。排空后暂停两队列投递，切勿清空。暂停 Cron 并等待配置传播和旧批次退出。确认连续快照稳定，记录未完成删除和退役状态。缺少停写或恢复能力时停止切换。
-4. 记录并验证 D1 Time Travel 恢复点、时间、迁移清单、计数和受保护的删除核对记录。确认停写后才在受控作业设置 `WRAPPED_WRITES_FROZEN=confirmed`。这是人工确认，不能阻止任何写入。窗口失效时撤销确认并从头复核。冻结后重跑只读预检。必要时独立运行 `pnpm run db:migrate:home`，程序会再次检查并只执行未登记迁移。从 0005 只补 0006、0007，从 0006 只补 0007。0007 初始化调度游标及阻写开关，默认允许写入，外部停写必须持续。迁移后核对历史计数、指针、外键、删除状态，并再次运行远端就绪检查。
-5. 保持外层阻写、主队列和 DLQ 暂停，确认 Cron 列表为空且传播完成。将当前承接全部流量的 Worker Version ID 记为 `WRAPPED_PREVIOUS_VERSION`。执行 `node scripts/home/maintenance.mjs lock` 并用 `pnpm run db:rollback-check:home --remote` 确认 `DATABASE_READY_WRITES_BLOCKED`。仅通过 `pnpm run deploy:home` 发布。该命令重跑工程门禁、制品冒烟、目标及 D1 核验，检查暂停状态，使用空 Cron 列表发布同一包，不执行迁移或解除阻写。限制绕过入口的发布权限。
-6. 复核绑定、流量、阻写开关及暂停状态，运行 `pnpm check:skill:http --production --home`，检查示例、法律页面、登录入口、匿名拒绝及缓存。只在新版独占流量、旧实例退出且冒烟通过后，将新版 Version ID 记为 `WRAPPED_VERIFIED_VERSION`，执行 `node scripts/home/maintenance.mjs unlock`。确认 `DATABASE_READY` 后分别恢复主队列和 DLQ，对账，再恢复 Home 配置中的 Cron，观察至少一轮成功执行。最后开放用户写入，清除窗口变量并跟踪异常及删除积压。真实用户完整业务验证单独授权。
+4. 记录并验证 D1 Time Travel 恢复点、时间、迁移清单、计数和受保护的删除核对记录。确认停写后才在受控作业设置 `WRAPPED_WRITES_FROZEN=confirmed`。这是人工确认，不能阻止任何写入。窗口失效时撤销确认并从头复核。冻结后重跑只读预检。必要时独立运行 `pnpm run db:migrate:home`，程序会再次检查并只执行未登记迁移。以当前迁移登记和仓库 journal 确定待执行集合。0007 初始化调度游标及阻写开关，默认允许写入，外部停写必须持续。迁移后核对历史计数、指针、外键、删除状态，并再次运行远端就绪检查。
+5. 保持外层阻写、主队列和 DLQ 暂停，确认 Cron 列表为空且传播完成。将当前承接全部流量的 Worker Version ID 记为 `WRAPPED_PREVIOUS_VERSION`。执行 `node scripts/home/maintenance.mjs lock` 并用 `pnpm run db:rollback-check:home --remote` 确认 `DATABASE_READY_WRITES_BLOCKED`。通过 `pnpm run deploy:maintenance` 发布。该命令重跑工程门禁、制品冒烟、目标及 D1 核验，检查暂停状态，使用空 Cron 列表发布同一包，不执行迁移或解除阻写。限制绕过入口的发布权限。
+6. 复核绑定、流量、阻写开关及暂停状态，运行 `pnpm check:skill:http --production`，检查示例、法律页面、登录入口、匿名拒绝及缓存。只在新版独占流量、旧实例退出且冒烟通过后，将新版 Version ID 记为 `WRAPPED_VERIFIED_VERSION`，执行 `node scripts/home/maintenance.mjs unlock`。确认 `DATABASE_READY` 后分别恢复主队列和 DLQ，对账，再恢复 Home 配置中的 Cron，观察至少一轮成功执行。最后开放用户写入，清除窗口变量并跟踪异常及删除积压。真实用户完整业务验证单独授权。
 
 **跨版本恢复。** 切换前提醒用户刷新已打开的首页。旧版缺少操作意图的请求会被拒绝。遇到不兼容或摘要不符时停止使用旧 Prompt，保留本地 JSON，刷新后检查 My Wrapped 中的任务，重新复制对应 Prompt。已有本地统计请使用同一 Agent 的 Upload Only，按新 Prompt 核验 Skill、文件及任务范围，重新审阅确认。不要自动重建、重签或忽略摘要。已运行的旧脚本可能只能显示通用错误。
 
@@ -136,7 +157,7 @@ git diff --check
 - Clerk 会话鉴权、D1 本地用户同步、安全登录返回地址。Clerk 控制台中配置的 OAuth/邮箱登录方式由 Clerk 组件承载。
 - Creem 一次性购买、商品价格校验、幂等订单、HMAC webhook 验签、原子发放额度、退款按比例回收、争议记录。
 - GA4 已接入 `G-TL5QEKV3ZP`，首次页面就绪及 Nuxt 页面切换后上报 pageview；地址中的查询参数和 hash 不参与上报。
-- D1 + Drizzle 初始迁移、离线可展示的页面、Worker 本地预览及部署脚本。
+- D1 + Drizzle 初始迁移和离线可展示的页面。
 
 已移除搜索、报告/PDF、R2、Queues、匿名免费额度、OpenWebNinja、Turnstile、Meta Pixel/CAPI、客服、通知中心及原站品牌资源。未引用的 Element Plus 等依赖也已清理。
 
@@ -146,12 +167,10 @@ git diff --check
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm db:deploy-local
-pnpm db:seed-local
 pnpm dev
 ```
 
-默认访问 `http://localhost:3000`。不填密钥也可查看首页、定价和法律页面，登录显示不可用，购买按钮禁用。默认 D1 使用占位 ID，仅用于本地模拟，不连接原项目数据库。仓库排除了环境文件和示例文件。需要配置本地服务时，可自行创建 `.env` 和 `.dev.vars`。
+默认访问 `http://localhost:3000`。不填密钥也可查看首页、定价和法律页面。保留 `pnpm run build:template` 做模板回归检查。模板的支付、商品和用户表需要另行配置独立数据库，严禁对 Wrapped 的 D1 应用模板 SQL。
 
 `.env` 由 Nuxt 开发/构建脚本读取；`.dev.vars` 为 Wrangler 本地运行环境。不要把 `.env` 当作生产 Worker secrets，也不要提交这两个文件。本地开发即使设置了密钥也不会启用 Clerk。
 
@@ -163,7 +182,7 @@ Clerk Production 提供 GitHub 和 Google 两种登录方式。访客可以选 A
 
 ## SaaS 模板
 
-以下 D1 和支付说明仅适用于独立的 SaaS 模板，不属于 `deploy:home`。
+以下说明仅适用于单独提取的 SaaS 模板。当前仓库不提供模板 Worker 的生产发布、迁移或商品写入命令。
 
 D1 用户通过受保护 API 中的 `ensureLocalUser` 按需同步；`/api/me` 返回基本资料和有效额度。保留原项目 Clerk 2.6.21 的 runtimeConfig 合并 patch，版本已固定，升级 SDK 时应重新检查该 patch。
 
@@ -173,15 +192,11 @@ D1 用户通过受保护 API 中的 `ensureLocalUser` 按需同步；`/api/me` �
 
 1. 使用自己的 Creem 测试商品。共享商品定义在 `shared/billing-catalog.ts`，默认示例是 5 / 10 / 30 credits，USD 4.99 / 8.99 / 19.99，有效期 365 天。
 2. 初始 schema 迁移在 `drizzle/`；`database/catalog.sql` 创建默认禁用的商品，不含 provider ID。
-3. 复制 `database/configure-products.sql.example` 到本地 SQL 文件，填写对应 Creem product ID，运行：
-
-```sh
-pnpm exec wrangler d1 execute DB --local --file /absolute/path/to/your-products.sql
-```
+3. 复制 `database/configure-products.sql.example` 到本地 SQL 文件，填写对应 Creem product ID，在独立模板项目的本地测试库执行。
 
 4. `.dev.vars` 设置 `CREEM_API_KEY`、`CREEM_WEBHOOK_SECRET`。仅 `APP_ENVIRONMENT=production` 使用正式 Creem API，其余环境使用测试 API。正式和测试环境应使用不同 D1 数据库及商品 ID。
 5. `.env` 与 `.dev.vars` 中同时设置 `NUXT_CREEM_PAYMENT_ENABLED=true` 和 `NUXT_PUBLIC_CREEM_PAYMENT_ENABLED=true`，重启应用。服务端开关控制是否允许创建订单，前端开关控制按钮。
-6. 在 Creem 设置生产 webhook `https://wrapped.codetoken.cloud/api/webhooks/creem`。本地测试使用单独的 HTTPS 地址。`APP_URL` 用于生成支付成功后的回跳地址，应仅包含协议、主机和可选端口。
+6. 在 Creem 设置生产 webhook `https://your-app.example/api/webhooks/creem`。本地测试使用单独的 HTTPS 地址。`APP_URL` 用于生成支付成功后的回跳地址，应仅包含协议、主机和可选端口。
 
 保留支持的事件：`checkout.completed`、`refund.created`、`dispute.created`。未知事件验签后确认接收，不提供订阅续费/取消功能。`billing_subscriptions` 表是现有支付关系的预留结构，不代表已实现订阅功能。退款处理是**处理 Creem 退款事件**，不提供用户主动调用 Creem 退款的接口；争议仅审计 opened 状态。
 
@@ -193,10 +208,10 @@ pnpm exec wrangler d1 execute DB --local --file /absolute/path/to/your-products.
 
 `POST /api/webhooks/stripe` 接收 Stripe Snapshot 事件，使用 Stripe SDK 校验原始请求签名。此入口适用于模板的一次性积分包。模板自带的下单入口使用 Creem；接入方负责创建 Stripe Checkout Session。
 
-1. 对目标 D1 应用迁移，本地使用 `pnpm db:deploy-local`。`0001_stripe_webhooks.sql` 为支付表增加 Stripe provider 并保留已有数据。
+1. 在独立模板项目的测试库应用模板迁移。`0001_stripe_webhooks.sql` 为支付表增加 Stripe provider 并保留已有数据。
 2. 本地在 `.dev.vars` 填写 `STRIPE_SECRET_KEY` 和 `STRIPE_WEBHOOK_SECRET`。部署时使用同名 Worker secrets。`APP_ENVIRONMENT=production` 配合 live key、live endpoint 和生产 D1，其余环境使用 test key、测试 endpoint 和独立 D1。使用 restricted key 时需要 Charge 和 Refund 的读取权限。
 3. 创建支付时先保存 `pending` 本地订单、用户、金额、币种和权益快照。创建 `mode=payment` 的 Session，将本地订单 ID 填入 `client_reference_id`，将返回的 `cs_…` 保存到订单的 `provider_checkout_id`，`provider` 设为 `stripe`。回调按 Session ID 查找原订单，支付成功后保存 `pi_…` 到 `provider_order_id`。
-4. 在 Stripe Workbench 配置生产端点 `https://wrapped.codetoken.cloud/api/webhooks/stripe`，选择 Snapshot 事件和 API 版本 `2026-10-28.endive`。开发时可用 `stripe listen --forward-to localhost:3000/api/webhooks/stripe`，此时使用该 CLI 会话输出的 `whsec_…`。
+4. 在 Stripe Workbench 配置生产端点 `https://your-app.example/api/webhooks/stripe`，选择 Snapshot 事件和 API 版本 `2026-10-28.endive`。开发时可用 `stripe listen --forward-to localhost:3000/api/webhooks/stripe`，此时使用该 CLI 会话输出的 `whsec_…`。
 
 | 事件 | 本地处理 |
 | --- | --- |
@@ -217,55 +232,9 @@ Nuxt 的 `NUXT_PUBLIC_SITE_NAME` 为 `CodeToken Wrapped`。首页的 canonical �
 
 Wrapped 已有 /terms 和 /privacy 正文。模板的 /refund-policy 不属于 Wrapped 路由。UI 没有假称现有个人资料编辑页；账号管理使用 Clerk UserButton。
 
-## SaaS 模板部署到自己的 Worker / D1（不用于 Wrapped）
-
-模板独立使用时，请先移除与 Wrapped 冲突的域名配置，再登录 Wrangler 创建自己的 D1。
-
-```sh
-pnpm exec wrangler login
-pnpm exec wrangler d1 create your-app-db
-```
-
-`wrangler.jsonc` 已声明自定义域名 `wrapped.codetoken.cloud`，并保留 workers.dev 访问。生产 `APP_URL` 和 `NUXT_PUBLIC_SITE_URL` 均为 `https://wrapped.codetoken.cloud`。部署前在 Cloudflare 核对 `codetoken.cloud` 区域、目标 Worker、同名 DNS 记录和域名绑定，确认没有冲突。
-
-上线前核对 D1 的 `database_name` 和 `database_id`，并配置对应环境的密钥。确认生产支付环境就绪后再把 `APP_ENVIRONMENT` 从 `development` 切换到 `production`。
-
-生产 secrets 使用 Wrangler 独立设置（不要提交到源码）：
-
-```sh
-pnpm exec wrangler secret put NUXT_PUBLIC_CLERK_PUBLISHABLE_KEY
-pnpm exec wrangler secret put NUXT_CLERK_SECRET_KEY
-pnpm exec wrangler secret put CREEM_API_KEY
-pnpm exec wrangler secret put CREEM_WEBHOOK_SECRET
-```
-
-Clerk publishable key 是公开配置，也可作为 vars；secret key 和 Creem keys 必须保持服务端 secret。模板的 `pnpm deploy` 另有环境检查，Wrapped 发布请使用上面的 `pnpm deploy:home`。以上命令仅为操作说明，本次抽取未执行。
-
-```sh
-pnpm db:deploy
-pnpm db:seed
-# 在自己的远端 D1 执行正式商品映射 SQL
-pnpm cf-typegen
-pnpm deploy:check
-pnpm deploy
-```
-
-`deploy` 包含占位 D1 ID、生产 origin 和 Clerk 构建配置检查。`deploy:check` 仅构建和 dry-run 打包，不验证远端 secrets、Clerk 登录或真实支付。生产部署不会自动上传本地 `.env`。
-
 ## 验证和开发
 
-```sh
-pnpm test:unit
-pnpm typecheck
-pnpm lint
-pnpm build
-pnpm db:check
-pnpm preview:worker
-```
-
-`db:deploy-local` / `db:seed-local` 只修改本地模拟 D1；无 `local` 的对应命令操作你配置的远端 D1。Worker 预览默认端口 8787，测试支付时将 `.dev.vars` 中的 APP_URL 改成实际访问 origin。
-
-核心文件：`shared/billing-catalog.ts`（商品）、`server/utils/zBilling`（支付核心）、`server/api/webhooks/creem.post.ts`（到账/退款）、`server/database/schema/index.ts`（数据库）、`app/plugins/analytics.client.ts`（GA）、`nuxt.config.ts` / `wrangler.jsonc`（运行配置）。
+`pnpm test:unit`、`pnpm typecheck` 和 `pnpm lint` 可独立执行。完整发布流程见 [Wrapped 发布顺序](#wrapped-发布顺序)。模板代码如需单独部署，应在独立项目配置其他 Worker、数据库、域名和 secrets。
 
 ### Nuxt 4.5.2 升级说明
 
