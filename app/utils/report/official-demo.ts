@@ -1,9 +1,11 @@
+import { resolveAnnualLevel } from './annual-level.ts'
 import type { LetterEdition } from './letter-book'
 
 // Public display projection of a single-device Codex snapshot.
+const totalTokens = 3_989_243_582
 export const officialDemo: LetterEdition = {
-  nickname: 'WalterAIBuilder',
-  avatarUrl: '',
+  nickname: '@WalterAIBuilder',
+  avatarUrl: '/report/walter-ai-builder.jpg',
   report: {
     personal: true,
     through: '2026-12-25',
@@ -13,9 +15,9 @@ export const officialDemo: LetterEdition = {
     year: 2026,
     timeZone: 'Asia/Shanghai',
     partial: true,
-    totalTokens: 3989243582,
+    totalTokens,
     tokens: {
-      totalTokens: 3989243582,
+      totalTokens,
       inputTokens: null,
       outputTokens: null,
       cachedReadTokens: null,
@@ -32,7 +34,7 @@ export const officialDemo: LetterEdition = {
     activeDays: 83,
     longestStreak: 15,
     sessions: 687,
-    identity: null,
+    identity: resolveAnnualLevel(totalTokens),
     agents: {
       total: 3989243582,
       points: [
@@ -131,6 +133,10 @@ export const officialDemo: LetterEdition = {
       partial: true,
     },
     observedRange: ['2026-01-20', '2026-12-25'],
+    coverageNote: [
+      'These stats reflect the remaining Codex history on just one',
+      'of my computers after I deleted some conversations.',
+    ],
   },
   letters: [{
     agent: 'codex',

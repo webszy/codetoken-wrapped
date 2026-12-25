@@ -1,43 +1,38 @@
+import { annualLevelLabel } from './annual-level.ts'
+import { formatReportNumber } from './format-number.ts'
 import type { LetterData } from './letter-data'
-import { blue, cream, gold, type Print } from './stationery'
+import { blue, cream, gold, type Print } from './stationery.ts'
 
-export function numberLabel(value: number | null) {
-  return value === null ? 'Unknown' : value.toLocaleString('en-US')
-}
-
-function badge(p: Print, x: number, name: string) {
-  const { ctx, circle, foil, star, line } = p
+function printLevelComment({ ctx }: Print, comment: string, available: number) {
+  const size = available < 455 ? 34 : 32
+  const maxWidth = 550
   ctx.save()
-  ctx.translate(x, 742)
-  circle(0, 0, 31, '#10243e', foil, 1.8)
-  circle(0, 0, 26.5, undefined, '#deb57499')
-  for (const d of [-1, 1]) {
-    star(31 * d, 0, 4, gold)
-    circle(0, d * 30, 2, cream)
-  }
-  if (name === 'Night Owl') p.moon(0, 0, 17)
-  if (name === 'Pathfinder') {
-    circle(0, 0, 13, undefined, gold)
-    ctx.save()
-    ctx.rotate(.27)
-    for (let i = 0; i < 4; i++) {
-      ctx.rotate(Math.PI / 2)
-      p.draw(new Path2D('M0 -22L5 0H-5Z'), gold)
-      p.draw(new Path2D('M0 -22L5 0H0Z'), '#9c6334')
+  ctx.font = 'bold ' + size + 'px ReportSerif, Georgia, serif'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'alphabetic'
+  ctx.fillStyle = cream
+  let lines = [comment]
+  if (ctx.measureText(comment).width > maxWidth) {
+    // Keep the punchline together when possible, otherwise balance the two lines by width.
+    const spaces = [...comment.matchAll(/ /g)]
+    const sentences = spaces.filter(({ index }) => /\."?$/.test(comment.slice(0, index)))
+    let shortest = Infinity
+    for (const { index } of sentences.length ? sentences : spaces) {
+      const first = comment.slice(0, index)
+      const second = comment.slice(index + 1)
+      const widest = Math.max(ctx.measureText(first).width, ctx.measureText(second).width)
+      if (widest < shortest) {
+        shortest = widest
+        lines = [first, second]
+      }
     }
-    ctx.restore()
-    circle(0, 0, 3, cream)
   }
-  if (name === 'Steadfast') {
-    p.draw(new Path2D('M-20 10L-10 -5L-6 1L2 -13L19 10ZM-6 1L-11 10M10 10L2 -13'), undefined, gold, 1.7)
-    star(12, -10, 4)
-    line(-10, 14, 11, 14, gold)
-  }
-  p.label(name, 0, 61, 27, cream, 'ReportSerif', .5, 198)
+  const start = lines.length === 1 ? 716 : 698
+  lines.forEach((line, i) => ctx.fillText(line, 400, start + i * 36, maxWidth))
   ctx.restore()
 }
 
-export function annualPrint(p: Print, data: LetterData, nickname: string, avatar: HTMLImageElement | null) {
+export function annualPrint(p: Print, data: LetterData, nickname: string, avatar: HTMLImageElement | null, available: number) {
   const { ctx, label, circle, star, wash, line, flanks, gradient, foil } = p
   const { identity } = data
   p.constellation([[72, 202], [121, 167], [185, 187], [219, 157], [281, 134]])
@@ -76,19 +71,19 @@ export function annualPrint(p: Print, data: LetterData, nickname: string, avatar
     circle(400 + d * 241, 367, 3.5, gold)
     star(400 + d * 180, 456, 6, gold)
   }
-  label(data.partial ? 'OBSERVED TOKENS' : 'TOTAL TOKENS', 400, 367, 20, gold, 'Georgia', 4.5)
+  label(data.partial ? 'OBSERVED TOKENS' : 'TOTAL TOKENS', 400, 357, 20, gold, 'Georgia', 4.5)
   const bright = gradient(0, 365, 0, 449, '#f8ce80', '#fff5cc', '#ffebba', '#efb65c')
   ctx.save()
   ctx.shadowColor = '#ffc56545'
   ctx.shadowBlur = 36
-  label(numberLabel(data.totalTokens), 400, 438, 106, bright, 'ReportSerif', -1, 539)
+  label(formatReportNumber(data.totalTokens), 400, 438, 106, bright, 'ReportSerif', -1, 539)
   ctx.restore()
   const metrics = [
     ['Active days', data.activeDays], ['Longest streak', data.longestStreak], ['Sessions', data.sessions],
   ] as const
   metrics.forEach(([name, value], i) => {
     const x = 173 + i * 227
-    label(numberLabel(value) + (i === 1 ? ' days' : ''), x, 549, 56, cream, 'ReportSerif', 0, 178)
+    label(formatReportNumber(value) + (i === 1 ? ' days' : ''), x, 549, 56, cream, 'ReportSerif', 0, 178)
     label(name, x, 592, 26, blue, 'Georgia', 0, 193)
     if (i) {
       line(x - 113, 517, x - 113, 591, gradient(0, 517, 0, 591, '#f6c37200', gold, '#f6c37200'))
@@ -96,18 +91,28 @@ export function annualPrint(p: Print, data: LetterData, nickname: string, avatar
     }
   })
 
+  const levelY = 642
+  let gap = 15
   if (identity) {
-    label('LEVEL ' + String(identity.level).padStart(2, '0'), 400, 637, 20, gold, 'Georgia', 4)
-    flanks(400, 629, 98, 175)
-    label(identity.title, 400, 694, 61, foil, 'ReportItalic', .6)
-    identity.badges.forEach((name, i, all) => badge(p, 400 + 217 * (i - (all.length - 1) / 2), name))
+    const title = annualLevelLabel(identity)
+    ctx.save()
+    ctx.font = '39px ReportItalic, Georgia, serif'
+    const { width, actualBoundingBoxAscent, actualBoundingBoxDescent } = ctx.measureText(title)
+    ctx.restore()
+    gap = width / 2 + 22
+    const baseline = levelY + (actualBoundingBoxAscent - actualBoundingBoxDescent) / 2
+    label(title, 400, baseline, 39, gold, 'ReportItalic')
+    printLevelComment(p, identity.comment, available)
   }
-  else {
-    flanks(400, 642, 15, 204)
-    const assessment = data.personal ? 'Level, title & badges · Not rated' : 'No rank awarded'
-    label(data.partial && !data.personal ? 'Partial year · observed activity only' : assessment, 400, 708, 39, gold, 'ReportItalic')
-  }
+  flanks(400, levelY, gap, 350 - gap)
   if (data.observedRange) {
-    label(`Observed ${data.observedRange.join(' – ')} · ${data.timeZone}`, 400, 778, 21, blue, 'Georgia', 0, 630)
+    const y = data.coverageNote ? 774 : 792
+    label(`Observed ${data.observedRange.join(' – ')} · ${data.timeZone}`, 400, y, 19, blue, 'Georgia', 0, 630)
+    if (data.coverageNote) {
+      ctx.save()
+      ctx.globalAlpha = .82
+      data.coverageNote.forEach((text, i) => label(text, 400, y + 25 + i * 21, 18, blue, 'Georgia', 0, 590))
+      ctx.restore()
+    }
   }
 }

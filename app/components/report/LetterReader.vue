@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useReportLetters } from '~/composables/useReportLetters'
-import { numberLabel } from '~/utils/report/annual-print'
+import { annualLevelLabel } from '~/utils/report/annual-level'
+import { formatReportNumber } from '~/utils/report/format-number'
 import { observationAt, part } from '~/utils/report/habits-print'
 import LetterCollection from './LetterCollection.vue'
 import LetterLedger from './LetterLedger.vue'
@@ -276,7 +277,7 @@ onBeforeUnmount(() => {
       :class="{ folded: !open, reveal: introduction && open && page === 1, chart: chartReveal && page === 2 }"
     />
     <p v-if="observation" class="observation" aria-hidden="true">
-      <b>{{ observation.label }}</b> · {{ numberLabel(observation.point.value) }} tokens
+      <b>{{ observation.label }}</b> · {{ formatReportNumber(observation.point.value) }} tokens
       <template v-if="observation.point.share !== null"> · {{ part(observation.point) }}</template>
       <template v-if="observation.partial"> · Partial</template>
     </p>
@@ -284,23 +285,20 @@ onBeforeUnmount(() => {
       <h2>{{ book?.titles[page - 1] }}</h2>
       <p v-if="page === 1">
         {{ nickname }}. {{ report.partial ? 'Partial coverage.' : '' }}
-        {{ numberLabel(report.totalTokens) }} tokens, {{ report.activeDays }} active days,
-        {{ report.longestStreak }} days in a row, {{ numberLabel(report.sessions) }} sessions.
+        {{ formatReportNumber(report.totalTokens) }} tokens, {{ formatReportNumber(report.activeDays) }} active days,
+        {{ formatReportNumber(report.longestStreak) }} days in a row, {{ formatReportNumber(report.sessions) }} sessions.
+        <template v-if="report.identity">{{ annualLevelLabel(report.identity) }}. {{ report.identity.comment }}</template>
         <template v-if="report.observedRange">
           Observed {{ report.observedRange[0] }} through {{ report.observedRange[1] }} in {{ report.timeZone }}.
+          {{ report.coverageNote?.join(' ') }}
         </template>
-        <template v-if="report.identity">
-          Preview level {{ report.identity.level }}, {{ report.identity.title }}.
-          {{ report.identity.badges.join(', ') }}.
-        </template>
-        <template v-else-if="report.personal">Level, title and badges not rated.</template>
       </p>
       <p v-else-if="page === 2">{{ report.habit }} Open token details for counts, coverage and peak values.</p>
       <p v-else-if="leaf" :lang="leaf.letter.language || (/\p{Script=Han}/u.test(leaf.letter.message) ? 'zh-CN' : 'en')">
         {{ report.personal ? leaf.letter.message : leaf.lines.join(' ') }}
         <template v-if="leaf.index + 1 === leaf.count">Signed by {{ companionsById[leaf.letter.agent].name }}, {{ leaf.letter.date }}.</template>
       </p>
-      <p v-else-if="last">{{ report.year }} Leaderboard · Coming Soon</p>
+      <p v-else-if="last">CodeToken Leaderboard · Coming Soon</p>
     </div>
   </article>
   <Teleport v-if="open && book" to=".report">
@@ -361,7 +359,7 @@ onBeforeUnmount(() => {
           <UButton variant="ghost" icon="i-lucide-rotate-ccw" @click="replay">Replay</UButton>
         </div>
         <p v-if="!report.personal" class="pending">Like and Share are unavailable in this preview.</p>
-        <UButton to="/" variant="ghost" class="create" trailing-icon="i-lucide-arrow-up-right">{{ report.personal ? 'Back home' : 'Create Your Wrapped' }}</UButton>
+        <UButton to="/" variant="ghost" class="create" trailing-icon="i-lucide-arrow-up-right">{{ report.personal ? 'Think You Can Beat Me?' : 'Create Your Wrapped' }}</UButton>
       </div>
     </div>
     <UModal

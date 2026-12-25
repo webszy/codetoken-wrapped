@@ -145,9 +145,10 @@
 
 .intro :deep(h1) {
   margin: 1.2svh 0 0;
+  font-family: ReportSerif, Georgia, serif;
   font-size: clamp(2rem, min(5.8svh, 5vw), 4.4rem);
   font-weight: 400;
-  letter-spacing: .08em;
+  letter-spacing: .04em;
   line-height: 1.28;
   color: var(--ui-paper);
   text-shadow: 0 3px 32px #f6cc8333;
@@ -303,27 +304,37 @@
   border-radius: 2%;
 }
 
-.halo, .flash {
+.halo {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+}
+
+.halo::before, .flash {
   position: absolute;
   left: 49.8%;
   top: 55%;
-  z-index: 7;
   transform: translate(-50%, -50%);
   border-radius: 50%;
   pointer-events: none;
   aspect-ratio: 1;
 }
 
-.halo {
-  width: 24%;
-  transition: background .4s;
+.halo::before {
+  content: '';
+  width: 46%;
+  opacity: .32;
+  background: radial-gradient(closest-side, transparent 31%, #ffdf8599 49%, #ffad4b99 54%, #ff6f273d 68%, transparent);
+  transition: filter .25s;
 }
 
-.open:hover .halo {
-  background: #fc9b4130;
+.open:is(:hover, :focus-visible) .halo::before {
+  filter: brightness(1.25);
 }
 
 .flash {
+  z-index: 7;
   width: 58%;
   opacity: 0;
   background: radial-gradient(closest-side, #fffbe5 0, #fff0a4cc 5%, #f9963330 38%, transparent);
@@ -338,11 +349,20 @@
   display: flex;
   gap: 22px;
   align-items: center;
-  font-size: 1.04rem;
-  letter-spacing: .2em;
+  font: 1.04rem/1.35 Georgia, serif;
+  letter-spacing: .06em;
   color: var(--ui-text-highlighted);
   padding: 15px;
   z-index: 8;
+}
+
+.hint[role] {
+  width: max-content;
+  max-width: 100vw;
+  white-space: normal;
+  text-align: center;
+  text-wrap: balance;
+  letter-spacing: .02em;
 }
 
 .hint > span {
@@ -463,9 +483,9 @@
   }
 
   .hint {
-    font-size: 1rem;
+    font-size: min(1rem, 4.5vw);
     top: calc(100% + 6svh);
-    gap: 18px;
+    gap: 3vw;
   }
 
   .actions {
@@ -523,8 +543,19 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .halo {
-    animation: breathe 3s ease-in-out infinite;
+  .halo::before {
+    animation: breathe 3.2s ease-in-out var(--arrival-delay, 0ms) infinite;
+  }
+
+  /* Only the wax cutout moves. The original flap takes over when the letter opens. */
+  .halo::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: url(/report/envelope.webp) center / 100% 100% no-repeat;
+    clip-path: url(#envelope-wax);
+    transform-origin: 49.69% 55.27%;
+    animation: wax-tremble 3.2s ease-in-out var(--arrival-delay, 0ms) infinite;
   }
 
   .actions {
@@ -533,8 +564,18 @@
 }
 
 @keyframes breathe {
-  0%, 100% { box-shadow: 0 0 8px #fc841326; }
-  48% { box-shadow: 0 0 24px #ffc25154, 0 0 48px #ff48201c; }
+  0%, 100% { opacity: .2; transform: translate(-50%, -50%) scale(.91); }
+  46% { opacity: 1; transform: translate(-50%, -50%) scale(1.06); }
+}
+
+@keyframes wax-tremble {
+  0%, 100% { transform: none; }
+  36%, 55% { transform: scale(1.035); }
+  39% { transform: scale(1.05) rotate(-3.5deg); }
+  42% { transform: scale(1.055) rotate(3deg); }
+  45% { transform: scale(1.05) rotate(-2.4deg); }
+  48% { transform: scale(1.045) rotate(1.8deg); }
+  51% { transform: scale(1.04) rotate(-.9deg); }
 }
 
 @keyframes reveal {

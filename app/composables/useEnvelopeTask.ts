@@ -6,24 +6,26 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 const validId = (id: unknown): id is string => typeof id === 'string' && uuid.test(id)
 const positive = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n > 0
 
+export const openLetterHint = 'Tap the wax seal to open'
+
 // These are presentation states only. A receipt, elapsed time or asset load never grants access.
 const hints = {
-  missing: '请先在首页创建任务',
-  checking: '正在确认来信状态…',
-  awaiting_upload: '等待提交年度统计',
-  reserved: '等待重试原始提交',
-  queued: '来信正在排队…',
-  processing: '正在整理来信…',
-  recoverable: '仍在等待，可回首页恢复',
-  expired: '凭证过期，请回首页重签',
-  closed: '任务已关闭，请回首页',
-  failed: '生成失败，请回首页重试',
-  superseded: '已有更新的报告',
-  signedOut: '请回首页重新登录',
-  unavailable: '任务不可用，请回首页',
-  limited: '查询频繁，稍后自动重试',
-  retry: '暂时无法查询，将重试',
-  ready: '轻触火漆，拆开来信',
+  missing: 'Start a task on the home page first.',
+  checking: 'Checking your letter’s status…',
+  awaiting_upload: 'Waiting for your annual stats…',
+  reserved: 'Waiting for the original upload to retry…',
+  queued: 'Your letter is in the queue…',
+  processing: 'Preparing your letter…',
+  recoverable: 'Still waiting. You can resume from the home page.',
+  expired: 'Your token expired. Get a new one on the home page.',
+  closed: 'This task is closed. Return to the home page.',
+  failed: 'Couldn’t create your report. Try again from the home page.',
+  superseded: 'A newer report is available.',
+  signedOut: 'Sign in again on the home page.',
+  unavailable: 'Task unavailable. Return to the home page.',
+  limited: 'Too many requests. Retrying shortly…',
+  retry: 'Can’t check your letter right now. Retrying…',
+  ready: openLetterHint,
 }
 type State = keyof typeof hints
 

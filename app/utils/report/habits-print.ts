@@ -1,7 +1,7 @@
+import { formatReportNumber } from './format-number.ts'
 import type { LetterData, LetterPoint, LetterSeries } from './letter-data'
 import { blue, cream, gold, type Print } from './stationery.ts'
 
-const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
 const percent = new Intl.NumberFormat('en', { style: 'percent', maximumFractionDigits: 1 })
 
 export function part(point: LetterPoint) {
@@ -14,7 +14,7 @@ export function part(point: LetterPoint) {
 
 function peak(series: LetterSeries, suffix = '') {
   if (!series.peaks.length) return '—'
-  if (series.peaks.length > 1) return series.peaks.length + ' tied'
+  if (series.peaks.length > 1) return formatReportNumber(series.peaks.length) + ' tied'
   return series.peaks[0]!.label + suffix
 }
 
@@ -93,12 +93,12 @@ function weekdays(p: Print, series: LetterSeries) {
         star(x, y - 14, 8)
       }
     }
-    else label(point.value === 0 ? '0' : '—', x, 554, 20, blue)
+    else label(formatReportNumber(point.value, '—'), x, 554, 20, blue)
     label(point.label, x, 599, 24, high ? gold : cream, 'ReportSerif', 0, 40)
   })
   const best = series.peaks[0]
   const caption = best && (average
-    ? peak(series) + ' · ' + (best.value! < .1 ? '<0.1' : compact.format(best.value!)) + ' / day'
+    ? peak(series) + ' · ' + formatReportNumber(best.value) + ' / day'
     : peak(series) + '   ·   ' + part(best) + ' of tokens')
   label(caption ?? 'No peak recorded', 580, 640, 28, cream, 'ReportItalic', 0, 310)
 }
@@ -109,7 +109,7 @@ function monthly(p: Print, series: LetterSeries) {
   const max = maxValue(series)
   const floor = 775
   label(series.points[0]?.monthState ? 'Observed by month' : 'By month', 73, 696, 32, gold, 'ReportItalic', 0, 180, 'left')
-  label(high ? peak(series) + '   ·   ' + compact.format(max) + ' tokens' : 'No peak recorded', 729, 696, 28, cream, 'ReportItalic', 0, 350, 'right')
+  label(high ? peak(series) + '   ·   ' + formatReportNumber(max) + ' tokens' : 'No peak recorded', 729, 696, 28, cream, 'ReportItalic', 0, 350, 'right')
   line(70, floor, 730, floor, '#e8c98065')
   const dots = series.points.map((point, i) => ({
     x: 86 + i * 57, y: floor - (point.value ?? 0) / max * 52, point,
@@ -130,7 +130,7 @@ function monthly(p: Print, series: LetterSeries) {
   dots.forEach(({ x, y, point }) => {
     const top = series.peaks.includes(point)
     if (point.value === null) label(point.monthState === 'future' ? '…' : '—', x, y - 9, 19, blue)
-    else if (point.value === 0 && point.monthState) label('0', x, y - 9, 19, blue)
+    else if (point.value === 0 && point.monthState) label(formatReportNumber(0), x, y - 9, 19, blue)
     else if (top) {
       p.wash(x, y, 26, '#ffcb74a0')
       star(x, y, 10)
@@ -148,11 +148,10 @@ export function habitsPrint(p: Print, data: LetterData) {
   label('Your Coding Habits', 400, 87, 58, cream, 'ReportItalic')
   for (const x of [122, 678]) star(x, 71, 9, gold)
   const { inputTokens, outputTokens, cachedReadTokens } = data.tokens
-  const amount = (value: number | null) => value === null ? '—' : compact.format(value)
-  label('Input  ' + amount(inputTokens), 166, 129, 25, cream, 'Georgia', 0, 172)
-  label('(' + amount(cachedReadTokens) + ' cache reads)', 387, 129, 24, blue, 'ReportItalic', 0, 232)
+  label('Input  ' + formatReportNumber(inputTokens, '—'), 166, 129, 25, cream, 'Georgia', 0, 172)
+  label('(' + formatReportNumber(cachedReadTokens, '—') + ' cache reads)', 387, 129, 24, blue, 'ReportItalic', 0, 232)
   star(522, 121, 5, gold)
-  label('Output  ' + amount(outputTokens), 636, 129, 25, cream, 'Georgia', 0, 191)
+  label('Output  ' + formatReportNumber(outputTokens, '—'), 636, 129, 25, cream, 'Georgia', 0, 191)
   breakdown(p, 'Agents', agents, 221)
   breakdown(p, 'Models', models, 580)
   for (const [start, end] of [[166, 341], [383, 645]] as const) {
@@ -178,14 +177,14 @@ export function habitsPrint(p: Print, data: LetterData) {
 }
 
 // Pointer coordinates are in the same 800 × 1000 space as the artwork.
-// The exact table remains available through Details, including off-sheet rows.
+// Details includes off-sheet rows and the full counts in cell titles.
 export function observationAt(data: LetterData, x: number, y: number) {
   function pick(series: LetterSeries, index: number) {
     const point = series.points[index]
     if (!point) return
     let label = point.label + (series === data.hours ? ':00 ' + data.timeZone : '')
     if (point.monthState) label += ' · ' + point.monthState
-    else if (point.sampleDays !== undefined) label += ' · daily avg (' + point.sampleDays + ' days)'
+    else if (point.sampleDays !== undefined) label += ' · daily avg (' + formatReportNumber(point.sampleDays) + ' days)'
     return { label, point, partial: series.partial }
   }
   if (x < 48 || x > 752) return

@@ -3,6 +3,7 @@ import { validateReport } from '../../../shared/wrapped/consistency.ts'
 import { lastLocalDate } from '../../../shared/wrapped/time.ts'
 import { agentNames } from '../../../shared/wrapped/schema.ts'
 import type { AgentId, ModelId, TokenMetrics, WrappedReportV1 } from '../../../shared/wrapped/schema.ts'
+import { resolveAnnualLevel, type AnnualLevel } from './annual-level.ts'
 
 export type Companion = 'codex' | 'claude' | 'antigravity' | 'grok'
 
@@ -36,6 +37,7 @@ export interface LetterData {
   personal: boolean
   through: string
   observedRange?: readonly [string, string]
+  coverageNote?: readonly [string, string]
   modelRequests: number | null
   agentCount: number
   modelCount: number
@@ -52,7 +54,7 @@ export interface LetterData {
   longestStreak: number
   sessions: number | null
   partial: boolean
-  identity: { level: number, title: string, badges: string[] } | null
+  identity: AnnualLevel | null
   agents: LetterSeries
   models: LetterSeries
   hours: LetterSeries
@@ -92,18 +94,6 @@ function series(entries: [string, number | null][], partial: boolean, axis?: str
   }
 }
 
-// Preview rules only. Neither badges nor rank are fields in the V1 contract.
-const demoRanks = [
-  { minimum: 1, title: 'The Observer' },
-  { minimum: 100_000, title: 'The Dreamer' },
-  { minimum: 500_000, title: 'The Seeker' },
-  { minimum: 1_000_000, title: 'The Explorer' },
-  { minimum: 5_000_000, title: 'The Voyager' },
-  { minimum: 10_000_000, title: 'The Navigator' },
-  { minimum: 50_000_000, title: 'The Cartographer' },
-  { minimum: 100_000_000, title: 'The Astronomer' },
-]
-
 function nightShare(hourly: LetterSeries) {
   // 21:00–02:59 in the report's own time zone, using only assigned tokens.
   const night = sumCounts(hourly.points.filter((_, h) => h >= 21 || h < 3).map(p => p.value), true)
@@ -125,30 +115,14 @@ function describeHabit(hourly: LetterSeries, night: number | null) {
   return `${hourly.peaks.length} hours tied for the highest recorded token use.`
 }
 
-function demoIdentity(report: WrappedReportV1, night: number | null) {
-  const { summary, activity } = report
-  const tokens = summary.tokens.totalTokens
-  if (tokens === null || tokens === 0) return null
-  const rank = demoRanks.findLastIndex(rule => tokens >= rule.minimum)
-  const badges = []
-  if (night !== null && night >= 0.3) badges.push('Night Owl')
-  if (summary.modelCount >= 4) badges.push('Pathfinder')
-  if (activity.longestStreak >= 30) badges.push('Steadfast')
-  return { level: rank + 1, title: demoRanks[rank]!.title, badges }
-}
-
 function checkedReport(input: unknown) {
   const result = validateReport(input)
   if (!result.ok) throw new TypeError('INVALID_WRAPPED_REPORT')
   return result.report
 }
 
-// Development specimen only. Personal editions never call the preview grading rules.
 export function toLetterData(input: unknown): LetterData {
-  const report = checkedReport(input)
-  const data = mapReport(report, false)
-  if (!data.partial) data.identity = demoIdentity(report, data.hours.partial ? null : nightShare(data.hours))
-  return data
+  return mapReport(checkedReport(input), false)
 }
 
 export function toPersonalLetterData(input: unknown): LetterData {
@@ -160,6 +134,7 @@ export function toPersonalLetterData(input: unknown): LetterData {
 function mapReport(report: WrappedReportV1, personal: boolean): LetterData {
   const { metadata, coverage, summary, activity, unattributed } = report
   const { year, timeZone } = metadata
+  const { totalTokens } = summary.tokens
   // endAt is exclusive. A full year ends at the first instant of the next local year.
   const cutoff = localCutoff(metadata)
   const incomplete = coverage.status !== 'success' || coverage.tokenCoverage.totalTokens !== 'complete'
@@ -192,7 +167,7 @@ function mapReport(report: WrappedReportV1, personal: boolean): LetterData {
     year,
     timeZone,
     partial,
-    totalTokens: summary.tokens.totalTokens,
+    totalTokens,
     tokens: summary.tokens,
     unattributed: {
       ...(unattributed.models.length && { model: sumCounts(unattributed.models.map(row => row.tokens.totalTokens), true) }),
@@ -204,8 +179,7 @@ function mapReport(report: WrappedReportV1, personal: boolean): LetterData {
     activeDays: activity.activeDays,
     longestStreak: activity.longestStreak,
     sessions: summary.sessions,
-    // No published grading or achievement thresholds yet.
-    identity: null,
+    identity: resolveAnnualLevel(totalTokens),
     agents,
     models: series(report.models.map(row => [modelNames[row.modelId] ?? row.modelId, row.tokens.totalTokens]),
       partial || unattributed.models.length > 0),

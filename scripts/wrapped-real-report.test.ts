@@ -5,6 +5,7 @@ import { setImmediate as flush } from 'node:timers/promises'
 import { drizzle } from 'drizzle-orm/d1'
 import { effectScope, shallowRef } from 'vue'
 import { reportProfile, usePersonalReport } from '../app/composables/usePersonalReport.ts'
+import { resolveAnnualLevel } from '../app/utils/report/annual-level.ts'
 import { part } from '../app/utils/report/habits-print.ts'
 import { toPersonalLetterData } from '../app/utils/report/letter-data.ts'
 import { createLetterFixture } from '../app/utils/report/letter-fixture.ts'
@@ -109,11 +110,11 @@ test('owner handler checks Clerk session, canonical version, task header and pri
   for (version of ['0', '01', '1e0', '9007199254740992']) await request('user-a', 404)
 })
 
-test('personal view never grades by specimen thresholds or combines overlapping accounting dimensions', () => {
+test('personal levels use the observed total without combining overlapping dimensions', () => {
   const report = createLetterFixture()
   const data = toPersonalLetterData(report)
   assert.equal(data.personal, true)
-  assert.equal(data.identity, null)
+  assert.deepEqual(data.identity, resolveAnnualLevel(100_000_000))
   assert.equal(data.agentCount, 5)
   assert.equal(data.agents.points.length, 4)
   assert.equal(data.agents.points.find(p => p.label === 'Antigravity')?.value, 31_684_721)
@@ -126,6 +127,7 @@ test('personal view never grades by specimen thresholds or combines overlapping 
   const partial = toPersonalLetterData(sample('multi-agent'))
   assert.equal(partial.models.points[0]!.share, 170 / 290)
   assert.equal(partial.totalTokens, 370)
+  assert.deepEqual(partial.identity, resolveAnnualLevel(0))
   assert.deepEqual(partial.unattributed, { model: 80, date: 80, hour: 130 })
   assert.deepEqual(partial.hours.peaks.map(p => p.label), ['01', '13'])
   assert.equal(partial.hours.total, 240)
@@ -242,6 +244,29 @@ test('identity comes only from the account profile, without email or synthetic f
   assert.deepEqual(reportProfile(user), { nickname: 'alice01', avatarUrl: user.imageUrl })
   assert.deepEqual(reportProfile(null), { nickname: '—', avatarUrl: '' })
   assert.equal(reportProfile({ ...user, imageUrl: 'data:image/png,' }).avatarUrl, '')
+})
+
+test('switching from the latest report to a saved version derives the level from that version alone', async (t) => {
+  const reportId = crypto.randomUUID()
+  const current = { reportId, taskId: crypto.randomUUID(), version: 2, saved: false }
+  const saved = { reportId, taskId: crypto.randomUUID(), version: 1, saved: true }
+  const key = shallowRef(current)
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    const version = url.endsWith('/versions/1') ? saved : current
+    assert.equal(new Headers(init.headers).get('X-Report-View'), version.saved ? 'saved' : null)
+    const report = createLetterFixture(2026, version.saved ? 'single' : 'all')
+    return Response.json({ success: true, data: { ...version, report } })
+  })
+  const loader = scope.run(() => usePersonalReport(key, () => assert.fail()))!
+  await flush()
+  assert.deepEqual(loader.report.value?.identity, resolveAnnualLevel(100_000_000))
+  key.value = saved
+  await flush()
+  // Adding the single report's cache reads to its total would wrongly promote it to Lv.2.
+  assert.equal(loader.report.value?.totalTokens, 69_582_026)
+  assert.deepEqual(loader.report.value?.identity, resolveAnnualLevel(0))
 })
 
 test('owner requests are scoped, cancellable, retriable and deduplicated even when an old fetch resolves late', async (t) => {

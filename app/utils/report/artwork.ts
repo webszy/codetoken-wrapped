@@ -1,3 +1,4 @@
+import { formatReportNumber } from './format-number'
 import { createStarPoints, drawStars, randomSequence, star } from './stars'
 
 const turn = 2 * Math.PI
@@ -72,7 +73,10 @@ export function createNightSky(canvas: HTMLCanvasElement) {
   return { resize, draw }
 }
 
-const demo = { tokens: '1.28B', activeDays: 286, streak: 42, sessions: 932 }
+const demo = {
+  tokens: formatReportNumber(1_280_000_000), activeDays: formatReportNumber(286),
+  streak: formatReportNumber(42), sessions: formatReportNumber(932),
+}
 
 export function cardDescription(year: number) {
   return `${year} Codex 年度回顾，演示数据。共 ${demo.tokens} Token，活跃 ${demo.activeDays} 天，最长连续 ${demo.streak} 天，${demo.sessions} 次会话。`
@@ -171,7 +175,7 @@ export async function createReportCard(year: number, brand: string) {
     [demo.sessions, '会话次数'],
   ] as const
   metrics.forEach(([value, name], index) => {
-    label(String(value), 265 + index * 410, 1420, 109)
+    label(value, 265 + index * 410, 1420, 109)
     label(name, 265 + index * 410, 1510, 43, 'ReportSong', gold, 3)
   })
   ctx.strokeStyle = '#dbb475aa'

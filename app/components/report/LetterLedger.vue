@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { LetterData } from '~/utils/report/letter-data'
-import { numberLabel } from '~/utils/report/annual-print'
+import { formatReportNumber, fullReportNumber } from '~/utils/report/format-number'
 import { part } from '~/utils/report/habits-print'
 
 const { report } = defineProps<{ report: LetterData }>()
@@ -33,12 +33,12 @@ const counts = [
       <dl>
         <div v-for="[title, value] in metrics" :key="title" class="count">
           <dt>{{ title }}</dt>
-          <dd>{{ numberLabel(value) }}</dd>
+          <dd :title="fullReportNumber(value)">{{ formatReportNumber(value) }}</dd>
         </div>
         <template v-if="report.personal">
           <div v-for="[title, value] in counts" :key="title" class="count">
             <dt>{{ title }}</dt>
-            <dd>{{ numberLabel(value) }}</dd>
+            <dd :title="fullReportNumber(value)">{{ formatReportNumber(value) }}</dd>
           </div>
         </template>
       </dl>
@@ -49,7 +49,7 @@ const counts = [
       <dl>
         <div v-for="(amount, field) in report.unattributed" :key="field" class="count">
           <dt>Missing {{ field }}</dt>
-          <dd>{{ numberLabel(amount ?? null) }}</dd>
+          <dd :title="fullReportNumber(amount ?? null)">{{ formatReportNumber(amount ?? null) }}</dd>
         </div>
       </dl>
     </section>
@@ -63,12 +63,13 @@ const counts = [
           <dt>
             {{ point.label }}
             <small v-if="point.monthState"> · {{ point.monthState }}</small>
-            <small v-if="point.sampleDays !== undefined && point.monthState !== 'future'"> · {{ point.sampleDays }} days</small>
-            <small v-if="point.activityEvents !== undefined"> · {{ numberLabel(point.activityEvents) }} events</small>
+            <small v-if="point.sampleDays !== undefined && point.monthState !== 'future'"> · {{ formatReportNumber(point.sampleDays) }} days</small>
+            <small v-if="point.activityEvents !== undefined" :title="fullReportNumber(point.activityEvents)"> · {{ formatReportNumber(point.activityEvents) }} events</small>
             <small v-if="series.peaks.includes(point)"> · Peak</small>
           </dt>
-          <dd>{{ point.monthState === 'future' ? '…' : numberLabel(point.value) }}</dd>
-          <dd v-if="point.subtotal !== undefined">{{ numberLabel(point.subtotal) }}</dd>
+          <dd v-if="point.monthState === 'future'">…</dd>
+          <dd v-else :title="fullReportNumber(point.value)">{{ formatReportNumber(point.value) }}</dd>
+          <dd v-if="point.subtotal !== undefined" :title="fullReportNumber(point.subtotal)">{{ formatReportNumber(point.subtotal) }}</dd>
           <dd v-else>{{ point.share === null ? '—' : part(point) }}</dd>
         </div>
       </dl>

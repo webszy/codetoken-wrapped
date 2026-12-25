@@ -37,7 +37,7 @@ const collectionFiles = ['skill.md', 'collector/spec.md', 'collector/report-v1.s
 const files = [
   ...collectionFiles, 'codetoken-logo.svg', 'wrapped-og.png', 'robots.txt', 'sitemap.xml',
   'login/envelope.webp', 'login/mont-regular.woff', 'login/mont-bold.woff', 'login/google.svg', 'login/github.svg',
-  'report/envelope.webp', 'report/hand.webp', 'report/font-licenses.txt',
+  'report/envelope.webp', 'report/hand.webp', 'report/walter-ai-builder.jpg', 'report/font-licenses.txt',
   'report/noto-serif.woff2', 'report/cormorant.woff2', 'report/cormorant-italic.woff2',
 ]
 // Only the active creator logos and the actual font subsets are public.

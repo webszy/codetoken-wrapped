@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useAuth, useUser } from '@clerk/nuxt/composables'
 import { featuredReport, isPersonalReport, isWrappedReportRoute, resolveReportYear } from '~/constants/featured-report'
-import { useEnvelopeTask } from '~/composables/useEnvelopeTask'
+import { openLetterHint, useEnvelopeTask } from '~/composables/useEnvelopeTask'
 import { reportProfile, usePersonalReport } from '~/composables/usePersonalReport'
 import { cardDescription, createReportCard } from '~/utils/report/artwork'
 import { createEnvelopeScene } from '~/utils/report/envelope'
@@ -29,12 +29,12 @@ const edition = shallowRef<LetterEdition>()
 const reader = shallowRef<Component>()
 const finished = ref(false)
 const { siteName } = useRuntimeConfig().public
-const title = `来自 ${year} 的一封信`
-const description = personal ? '查看你的年度来信状态。' : `拆开来信，查看 ${siteName} 的 ${year} 年 Codex 年度回顾示例。`
+const title = `A Letter from ${year}`
+const description = personal ? 'Check the status of your annual letter.' : `Open a letter from ${year} to see the Codex year in review from ${siteName}.`
 const filename = `${siteName.replaceAll(' ', '-')}-${year}-Demo.png`
 useSeoMeta({ description, ogDescription: description, twitterDescription: description, themeColor: '#050a15' })
 if (personal) useSeoMeta({ robots: 'noindex, nofollow', referrer: 'no-referrer' })
-useHead({ htmlAttrs: { lang: 'zh-CN' } })
+useHead({ htmlAttrs: { lang: 'en' } })
 
 const root = useTemplateRef('root')
 const cover = useTemplateRef('cover')
@@ -125,7 +125,7 @@ function play() {
 function openLetter() {
   if (!task) return play()
   if (locked.value) {
-    notice.value = '火漆尚未解封'
+    notice.value = 'This letter is still sealed.'
     return
   }
   void task.tryOpen(play)
@@ -226,6 +226,9 @@ onBeforeUnmount(() => {
         <clipPath id="envelope-bottom" clipPathUnits="objectBoundingBox">
           <path transform="scale(.000621118 .00102354)" d="M0 129L607 513C609 548 625 565 618 611Q616 693 716 707Q784 770 854 711Q954 667 953 613Q1001 555 991 516L1610 129V977H0Z" />
         </clipPath>
+        <clipPath id="envelope-wax" clipPathUnits="objectBoundingBox">
+          <path transform="scale(.000621118 .00102354)" d="M604 508C604 470 619 446 645 432C668 417 656 380 701 372C734 366 743 336 780 339C821 342 827 366 872 369C956 375 921 435 968 475C996 500 996 549 971 576C953 596 970 630 931 651C907 665 918 705 870 710C829 713 830 732 786 734C744 735 733 696 693 690C654 684 652 656 633 635C608 609 635 571 615 544Q604 528 604 508Z" />
+        </clipPath>
       </defs>
     </svg>
     <canvas aria-hidden="true" class="sky" />
@@ -238,8 +241,8 @@ onBeforeUnmount(() => {
     <UButton
       class="audio"
       variant="ghost"
-      aria-label="音效"
-      :title="soundOn ? '关闭音效' : '开启音效'"
+      aria-label="Sound effects"
+      :title="soundOn ? 'Mute sound effects' : 'Unmute sound effects'"
       :aria-pressed="soundOn"
       @click="toggleSound"
     >
@@ -250,7 +253,7 @@ onBeforeUnmount(() => {
     </UButton>
 
     <MarketingHero class="intro" :eyebrow="personal ? 'AI CODING ✦ YEAR IN REVIEW' : 'CODEX ✦ YEAR IN REVIEW'" :title="title">
-      <template #title>来自 <i>{{ year }}</i> 的一封信</template>
+      <template #title>A Letter from <i>{{ year }}</i></template>
     </MarketingHero>
     <div class="stage">
       <div class="rear" aria-hidden="true">
@@ -292,24 +295,24 @@ onBeforeUnmount(() => {
       </div>
       <div class="flash" aria-hidden="true" />
 
-      <UiAsyncState v-if="phase === 'closed'" :status="status" title="来信加载失败">
+      <UiAsyncState v-if="phase === 'closed'" :status="status" title="Couldn’t load the letter">
         <template #loading>
-          <span class="hint">正在准备来信…</span>
+          <span class="hint">Preparing your letter…</span>
         </template>
         <template #error>
           <div class="hint" role="alert">
-            来信加载失败
-            <UButton class="retry" color="neutral" variant="outline" :href="personal ? route.fullPath : route.path" external>重试</UButton>
+            Couldn’t load the letter
+            <UButton class="retry" color="neutral" variant="outline" :href="personal ? route.fullPath : route.path" external>Retry</UButton>
           </div>
         </template>
         <UButton
-          class="open" variant="ghost" :aria-label="locked ? task?.hint.value : '拆开年度来信'"
+          class="open" variant="ghost" :aria-label="locked ? task?.hint.value : openLetterHint"
           :aria-disabled="locked || undefined" @click="openLetter"
         >
           <span v-if="locked" class="hint" role="status">{{ task?.hint.value }}</span>
           <template v-else>
             <span class="halo" aria-hidden="true" />
-            <span class="hint"><span />轻触火漆，拆开来信<span /></span>
+            <span class="hint"><span />{{ openLetterHint }}<span /></span>
           </template>
         </UButton>
       </UiAsyncState>

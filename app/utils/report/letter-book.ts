@@ -5,6 +5,7 @@ import { annualPrint } from './annual-print'
 import { letterhead } from './companion-print'
 import { companionsById, type CompanionLetter } from './companions'
 import { endingPrint } from './ending-print'
+import { formatLetterTokens } from './format-number'
 import { habitsPrint } from './habits-print'
 import { type createInk, measureLines, type InkAuthor } from './ink'
 import type { Companion, LetterData } from './letter-data'
@@ -69,7 +70,9 @@ export async function prepareBook(edition: LetterEdition, width: number) {
   // Reflow is synchronous. Never reload artwork or fonts when adding a letter.
   function layout(letters: CompanionLetter[], available: number) {
     const plan = report.personal ? planReceivedLetters : planLetters
-    const pages = plan(letters, measureLines, available)
+    const pages = plan(letters.map(letter => ({
+      ...letter, message: formatLetterTokens(letter.message),
+    })), measureLines, available)
     const writers = pages.filter(leaf => leaf.index === 0).map(leaf => authors.get(leaf.letter.agent)!)
     const titles = [
       'Your ' + report.year, 'Your Coding Habits',
@@ -93,7 +96,7 @@ export async function prepareBook(edition: LetterEdition, width: number) {
       inkContext.setTransform(inkLayer.width / 800, 0, 0, inkLayer.height / 1000, 0, 0)
       inkContext.imageSmoothingQuality = 'high'
       inkContext.clearRect(0, 0, 800, 1000)
-      if (page === 1) annualPrint(engrave(inkContext), report, nickname, portrait)
+      if (page === 1) annualPrint(engrave(inkContext), report, nickname, portrait, available)
       else if (page === 2) habitsPrint(engrave(inkContext), report)
       else if (page === titles.length) endingPrint(stationery, report.year, writers)
       else {

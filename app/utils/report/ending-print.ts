@@ -67,5 +67,5 @@ export function endingPrint(p: Print, year: number, authors: InkAuthor[]) {
   label('That was my ' + year + '.', 400, 552, 73, cream)
   label('What about yours?', 400, 640, 87, foil, 'ReportItalic', 0, 678)
   flanks(400, 729, 233, 84)
-  label(year + ' Leaderboard  ·  Coming Soon', 400, 737, 29, gold, 'Georgia', .6, 440)
+  label('CodeToken Leaderboard  ·  Coming Soon', 400, 737, 29, gold, 'Georgia', .6, 440)
 }

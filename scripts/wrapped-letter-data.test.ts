@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { resolveAnnualLevel } from '../app/utils/report/annual-level.ts'
+import { formatLetterTokens, formatReportNumber, fullReportNumber } from '../app/utils/report/format-number.ts'
 import { toLetterData } from '../app/utils/report/letter-data.ts'
 import { createLetterFixture } from '../app/utils/report/letter-fixture.ts'
 import { observationAt, part } from '../app/utils/report/habits-print.ts'
@@ -10,6 +12,28 @@ import { validateReport } from '../shared/wrapped/consistency.ts'
 function example(name: string): unknown {
   return JSON.parse(readFileSync(new URL(`./fixtures/wrapped/synthetic-${name}.json`, import.meta.url), 'utf8'))
 }
+
+test('report counts share compact units, rounding, and missing-value handling', () => {
+  assert.equal(formatReportNumber(null), 'Unknown')
+  assert.equal(formatReportNumber(null, '—'), '—')
+  assert.equal(formatReportNumber(0), '0')
+  assert.equal(formatReportNumber(687), '687')
+  assert.equal(formatReportNumber(1_000), '1.00K')
+  assert.equal(formatReportNumber(4_689), '4.69K')
+  assert.equal(formatReportNumber(999_995), '1.00M')
+  assert.equal(formatReportNumber(1_200_000), '1.20M')
+  assert.equal(formatReportNumber(59_823_156.428571425), '59.82M')
+  assert.equal(formatReportNumber(1_649_007_893), '1.65B')
+  assert.equal(formatReportNumber(3_989_243_582), '3.99B')
+  assert.equal(fullReportNumber(3_989_243_582), '3,989,243,582')
+})
+
+test('letters abbreviate explicit token counts without changing dates or unrelated numbers', () => {
+  const text = '2026 年共用 3,989,243,582 个 Token。\nOn 2026-12-25, GPT-6.1 used 1200000 tokens in 83 days.'
+  assert.equal(formatLetterTokens(text), '2026 年共用 3.99B 个 Token。\nOn 2026-12-25, GPT-6.1 used 1.20M tokens in 83 days.')
+  const unchanged = '2026 → 2027 · build 12345 · 1.20M tokens · 32.6%'
+  assert.equal(formatLetterTokens(unchanged), unchanged)
+})
 
 test('the letter specimen reconciles across all five V1 partitions, including leap years', () => {
   for (const year of [2026, 2028]) {
@@ -22,9 +46,7 @@ test('the letter specimen reconciles across all five V1 partitions, including le
     assert.equal(data.activeDays, report.daily.length)
     assert.equal(data.longestStreak, report.activity.longestStreak)
     assert.equal(data.sessions, report.summary.sessions)
-    assert.deepEqual(data.identity, {
-      level: 8, title: 'The Astronomer', badges: ['Night Owl', 'Pathfinder', 'Steadfast'],
-    })
+    assert.deepEqual(data.identity, resolveAnnualLevel(100_000_000))
     const distributions = [data.agents, data.models, data.hours, data.weekdays, data.months]
     assert.deepEqual(distributions.map(s => s.points.length), [4, 4, 24, 7, 12])
     for (const series of distributions) {
@@ -62,14 +84,14 @@ test('single is a selected Codex report, not a filtered view of the combined tot
   assert.equal(data.models.points.length, 1)
   assert.equal(data.agents.points[0]!.share, 1)
   assert.equal(data.models.points[0]!.share, 1)
-  assert.equal(data.identity!.badges.includes('Pathfinder'), false)
+  assert.deepEqual(data.identity, resolveAnnualLevel(0))
 })
 
 test('missing observations, measured zero and overlapping unattributed amounts remain distinct', () => {
   const report = createLetterFixture(2026, 'missing')
   const data = toLetterData(report)
   assert.equal(data.partial, true)
-  assert.equal(data.identity, null)
+  assert.deepEqual(data.identity, resolveAnnualLevel(100_000_000))
   assert.equal(data.tokens.inputTokens, null)
   assert.equal(data.tokens.cachedReadTokens, null)
   assert.equal(data.agents.points.find(p => p.label === 'Grok')!.value, null)
@@ -92,6 +114,7 @@ test('empty reports, unobserved axis positions and observed zeros stay distinct'
   assert.ok(empty.hours.points.every(p => p.value === null && p.share === null))
   const zero = toLetterData(example('zero.valid'))
   assert.equal(zero.totalTokens, 0)
+  assert.deepEqual(zero.identity, resolveAnnualLevel(0))
   assert.equal(zero.activeDays, 1)
   assert.equal(zero.hours.points[0]!.value, null)
   assert.deepEqual(zero.hours.points[1], { label: '01', value: 0, share: null })
@@ -104,7 +127,7 @@ test('empty reports, unobserved axis positions and observed zeros stay distinct'
 test('partial V1 merges the same model across agents, keeps ties and uses per-axis denominators', () => {
   const data = toLetterData(example('multi-agent.valid'))
   assert.equal(data.partial, true)
-  assert.equal(data.identity, null)
+  assert.deepEqual(data.identity, resolveAnnualLevel(0))
   assert.equal(data.totalTokens, 370)
   assert.equal(data.agents.total, 370)
   assert.equal(data.models.total, 290)
@@ -141,7 +164,7 @@ test('a model attribution gap can coexist with a complete annual token count', (
   assert.equal(data.models.partial, true)
   assert.equal(data.models.total, data.totalTokens! - removed.tokens.totalTokens!)
   assert.equal(data.hours.partial, false)
-  assert.equal(data.identity!.badges.includes('Pathfinder'), false)
+  assert.deepEqual(data.identity, resolveAnnualLevel(100_000_000))
 })
 
 test('unknown and zero observations in a partial series preserve the known calendar subtotal', () => {
@@ -156,17 +179,17 @@ test('unknown and zero observations in a partial series preserve the known calen
   const data = toLetterData(report)
   assert.equal(data.partial, true)
   assert.equal(data.totalTokens, report.summary.tokens.totalTokens)
-  assert.equal(data.identity, null)
+  assert.deepEqual(data.identity, resolveAnnualLevel(100_000_000))
   assert.deepEqual(data.hours.points[0], { label: '00', value: null, share: null })
   assert.deepEqual(data.hours.points[1], { label: '01', value: 0, share: 0 })
   assert.equal(data.months.partial, true)
   assert.equal(data.months.points[0]!.value, january)
 })
 
-test('the annual title is withheld for a truncated collection window', () => {
+test('a truncated collection window still uses its observed total for the title', () => {
   const early = createLetterFixture()
   early.metadata.endAt = early.metadata.collectedAt = '2026-12-31T23:59:59.999Z'
-  assert.equal(toLetterData(early).identity, null)
+  assert.deepEqual(toLetterData(early).identity, resolveAnnualLevel(100_000_000))
 })
 
 test('a malformed or unreconciled payload cannot fall back to synthetic usage', () => {

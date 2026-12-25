@@ -4,6 +4,7 @@ import { featuredReportUrl, isWrappedReportRoute } from '../app/constants/featur
 import { createLetterPrompt } from '../app/constants/letter-prompt.ts'
 import { createTaskPrompt, wrappedOrigin } from '../app/constants/prompt.ts'
 import { officialDemo } from '../app/utils/report/official-demo.ts'
+import { annualLevelLabel, resolveAnnualLevel } from '../app/utils/report/annual-level.ts'
 
 test('the named public snapshot is separate from every private-report URL', () => {
   assert.equal(featuredReportUrl, '/report/WalterAIBuilder')
@@ -17,8 +18,8 @@ test('the named public snapshot is separate from every private-report URL', () =
 
 test('the official edition carries Codex display data and no account binding', () => {
   const { nickname, report, avatarUrl, owner, inbox, letters } = officialDemo
-  assert.equal(nickname, 'WalterAIBuilder')
-  assert.equal(avatarUrl, '')
+  assert.equal(nickname, '@WalterAIBuilder')
+  assert.equal(avatarUrl, '/report/walter-ai-builder.jpg')
   assert.equal(owner, undefined)
   assert.equal(inbox, undefined)
   assert.deepEqual(report.companions, ['codex'])
@@ -26,6 +27,10 @@ test('the official edition carries Codex display data and no account binding', (
   assert.equal(letters[0]?.agent, 'codex')
   assert.equal(letters[0]?.message.split('\n').length, 2)
   assert.equal(report.tokens.totalTokens, report.totalTokens)
+  assert.equal(report.totalTokens, 3_989_243_582)
+  assert.deepEqual(report.identity, resolveAnnualLevel(report.totalTokens))
+  assert.ok(report.identity)
+  assert.equal(annualLevelLabel(report.identity), 'Lv.3 · AI Geek')
   assert.equal(report.agents.total, report.totalTokens)
   assert.equal(report.models.total! + (report.unattributed.model ?? 0), report.totalTokens)
   assert.ok(report.observedRange && report.observedRange[0] <= report.observedRange[1])
