@@ -62,7 +62,7 @@ test('overview follows the server pointer through late uploads, failure and rege
   const first = (await summary())!
   assert.equal(first.current, null)
   assert.equal(first.tasks[0]?.taskId, older.taskId)
-  assert.equal(first.path, '/r/' + first.shareId)
+  assert.equal(first.path, '/report/' + first.shareId)
   const newer = await create('claude')
   const again = await create('claude')
   assert.equal(again.taskId, newer.taskId)

@@ -12,11 +12,16 @@ export async function getReportBody(db: LetterDB, owner: string, reportId: strin
     .bind(...(saved ? [version] : []), owner, reportId, version, taskId)
     .first<{ report_json: string, digest: string, year: number }>()
   if (!row) return null
+  const report = await checkedBody(row)
+  return { reportId, version, taskId, report }
+}
+
+export async function checkedBody(row: { report_json: string, digest: string, year: number }) {
   // The consumer stores the exact normalized JSON covered by the receipt.
   if (await sha256(row.report_json) !== row.digest) throw new Error('INVALID_STORED_REPORT')
   const checked = validateReport(JSON.parse(row.report_json))
   if (!checked.ok || checked.report.metadata.year !== row.year || !checked.report.agents.length) {
     throw new Error('INVALID_STORED_REPORT')
   }
-  return { reportId, version, taskId, report: checked.report }
+  return checked.report
 }

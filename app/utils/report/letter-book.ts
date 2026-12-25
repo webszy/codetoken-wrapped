@@ -1,5 +1,5 @@
 import type { Ref } from 'vue'
-import type { ReportKey } from '~/composables/useEnvelopeTask'
+import type { useReportLetters } from '~/composables/useReportLetters'
 import paperUrl from '~/assets/letter/observatory.webp'
 import { annualPrint } from './annual-print'
 import { letterhead } from './companion-print'
@@ -18,7 +18,7 @@ export interface LetterEdition {
   nickname: string
   avatarUrl: string
   letters: CompanionLetter[]
-  owner?: { key: ReportKey, visible: Readonly<Ref<boolean>>, readOnly?: Readonly<Ref<boolean>>, recheck: (status?: number) => void }
+  owner?: (collecting: Readonly<Ref<boolean>>) => ReturnType<typeof useReportLetters>
   inbox?: { sample: (id: Companion) => CompanionLetter }
 }
 

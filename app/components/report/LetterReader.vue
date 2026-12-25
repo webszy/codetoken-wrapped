@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { useReportLetters } from '~/composables/useReportLetters'
+import { track } from '~/utils/analytics/events'
+import type { Engagement } from '../../../shared/wrapped/sharing'
 import { annualLevelLabel } from '~/utils/report/annual-level'
-import { formatReportNumber } from '~/utils/report/format-number'
+import { formatReportNumber, fullReportNumber } from '~/utils/report/format-number'
 import { observationAt, part } from '~/utils/report/habits-print'
 import LetterCollection from './LetterCollection.vue'
 import LetterLedger from './LetterLedger.vue'
@@ -10,11 +11,15 @@ import type { Companion } from '~/utils/report/letter-data'
 import { locateLeaf, readingSize } from '~/utils/report/letter-plan'
 import { prepareBook, type LetterEdition } from '~/utils/report/letter-book'
 
-const props = defineProps<{ edition: LetterEdition, open: boolean }>()
-const emit = defineEmits<{ ready: [], error: [], replay: [], finish: [value: boolean] }>()
+const props = defineProps<{
+  edition: LetterEdition
+  open: boolean
+  engagement?: { data?: Engagement, busy: boolean, failed: boolean, unavailable: boolean }
+}>()
+const emit = defineEmits<{ ready: [], like: [], share: [], error: [], replay: [], finish: [value: boolean] }>()
 const { report, nickname, inbox, owner } = props.edition
 const collecting = ref(false)
-const collection = owner ? useReportLetters(owner, report, collecting) : undefined
+const collection = owner?.(collecting)
 if (collection) watch(collection.readOnly, (locked) => {
   if (locked) collecting.value = false
 })
@@ -42,6 +47,35 @@ const navigation = useTemplateRef('navigation')
 const observation = shallowRef<ReturnType<typeof observationAt>>()
 const folio = (n: number) => String(n).padStart(2, '0')
 
+const analytics = { entry_point: 'reader', agent: report.companions.length === 1 ? report.companions[0] : undefined } as const
+const visited = new Set<number>()
+const viewedLetters = new Set<Companion>()
+let completed = false
+let viewed = false
+
+function recordPage() {
+  if (!book.value || document.hidden) return
+  if (!viewed) {
+    viewed = true
+    track('report_view', analytics)
+  }
+  if (!props.open) return
+  const page_number = page.value
+  if (!visited.has(page_number)) {
+    visited.add(page_number)
+    track('report_page_view', { ...analytics, page_number })
+  }
+  const agent = leaf.value?.letter.agent
+  if (agent && !viewedLetters.has(agent)) {
+    viewedLetters.add(agent)
+    track('letter_view', { ...analytics, agent, page_number })
+  }
+  if (last.value && !completed) {
+    completed = true
+    track('report_read_complete', { ...analytics, page_number })
+  }
+}
+
 // Live arrivals can change the inbox and the next export, never the current page order.
 function updatedBook() {
   const current = book.value
@@ -55,6 +89,9 @@ if (collection) watch(collection.latest, () => {
 })
 
 function replay() {
+  visited.clear()
+  viewedLetters.clear()
+  completed = false
   emit('replay')
   void collection?.refresh()
 }
@@ -75,6 +112,7 @@ function visit(target: number, nextBook = book.value) {
     book.value = nextBook
     page.value = target
     turning.value = false
+    recordPage()
     nextTick(() => navigation.value?.focus({ preventScroll: true }))
   }, nextBook)
 }
@@ -138,9 +176,11 @@ async function download(index: number) {
   failed.value = false
   try {
     await book.value.download(index)
+    track('report_download', { ...analytics, page_number: index, result: 'success' })
   }
   catch {
     failed.value = true
+    track('report_download_failed', { ...analytics, page_number: index, result: 'failure', error_category: 'export' })
   }
   finally {
     exporting.value = false
@@ -165,7 +205,10 @@ async function downloadAnnual() {
     // A requested annual download needs all saved letters, including deliveries
     // since the last inbox check. Never change the pages under the reader.
     if (collection && received.value.length < report.companions.length && !await collection.refresh()) {
-      if (!job.signal.aborted) exportError.value = 'Could not verify all letters. Please retry the download.'
+      if (!job.signal.aborted) {
+        exportError.value = 'Could not verify all letters. Please retry the download.'
+        track('report_download_failed', { ...analytics, result: 'failure', error_category: 'network' })
+      }
       return
     }
     job.signal.throwIfAborted()
@@ -176,10 +219,12 @@ async function downloadAnnual() {
       brand: { name: siteName, website: 'wrapped.codetoken.cloud', logo },
       onProgress: value => progress.value = value,
     })
+    track('report_download', { ...analytics, result: 'success' })
     dialog.value = null
   }
   catch (error) {
     if (job.signal.aborted) return
+    track('report_download_failed', { ...analytics, result: 'failure', error_category: 'export' })
     if (typeof CompressionStream === 'undefined') {
       exportError.value = 'PNG compression is unavailable. Please update your browser.'
     }
@@ -205,7 +250,10 @@ watch(turning, busy => !busy && resize())
 if (owner) watch(writingNow, writing => !writing && !turning.value && resize())
 watch(finished, value => emit('finish', value))
 watch(() => props.open, (open) => {
-  if (open) nextTick(() => navigation.value?.focus({ preventScroll: true }))
+  if (open) {
+    recordPage()
+    nextTick(() => navigation.value?.focus({ preventScroll: true }))
+  }
   else {
     page.value = 1
     introduction.value = true
@@ -244,6 +292,8 @@ onMounted(async () => {
     observer.observe(measure.value!)
     window.addEventListener('keydown', keys)
     emit('ready')
+    document.addEventListener('visibilitychange', recordPage)
+    recordPage()
   }
   catch {
     if (!disposed) emit('error')
@@ -255,6 +305,7 @@ onBeforeUnmount(() => {
   printJob?.abort()
   observer?.disconnect()
   window.removeEventListener('keydown', keys)
+  document.removeEventListener('visibilitychange', recordPage)
 })
 </script>
 
@@ -353,12 +404,35 @@ onBeforeUnmount(() => {
 
       <div v-if="finished" class="closing">
         <div class="choices">
-          <UButton v-if="!report.personal" variant="ghost" icon="i-lucide-heart" disabled title="Unavailable in this preview">Like</UButton>
-          <UButton v-if="!report.personal" variant="ghost" icon="i-lucide-share" disabled title="Unavailable in this preview">Share</UButton>
+          <template v-if="engagement && !engagement.unavailable">
+            <UButton
+              variant="ghost" :disabled="engagement.busy" :aria-pressed="engagement.data?.liked ?? false"
+              :title="engagement.data?.liked ? 'Unlike' : 'Like'" @click="emit('like')"
+            >
+              <template #leading>
+                <UIcon v-if="!engagement.data?.liked" name="i-lucide-heart" />
+                <svg v-else width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="2" fill="currentColor">
+                  <!-- Filled variant of the bundled Lucide heart. -->
+                  <path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676a.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5" />
+                </svg>
+              </template>
+              Like
+            </UButton>
+            <UButton variant="ghost" icon="i-lucide-share-2" @click="emit('share')">Share</UButton>
+          </template>
+          <template v-else-if="!report.personal">
+            <UButton variant="ghost" icon="i-lucide-heart" disabled title="Unavailable in this preview">Like</UButton>
+            <UButton variant="ghost" icon="i-lucide-share" disabled title="Unavailable in this preview">Share</UButton>
+          </template>
           <UButton variant="ghost" icon="i-lucide-download" :disabled="exporting || turning" @click="downloadAnnual">Download</UButton>
           <UButton variant="ghost" icon="i-lucide-rotate-ccw" @click="replay">Replay</UButton>
         </div>
-        <p v-if="!report.personal" class="pending">Like and Share are unavailable in this preview.</p>
+        <p v-if="engagement?.unavailable" class="pending" role="status">This report is no longer shared.</p>
+        <p v-else-if="engagement" class="pending" role="status">
+          <template v-if="engagement.data">Views {{ fullReportNumber(engagement.data.views) }} · Likes {{ fullReportNumber(engagement.data.likes) }}</template>
+          {{ engagement.failed ? ' Could not sync. Try again.' : '' }}
+        </p>
+        <p v-else-if="!report.personal" class="pending">Like and Share are unavailable in this preview.</p>
         <UButton to="/" variant="ghost" class="create" trailing-icon="i-lucide-arrow-up-right">{{ report.personal ? 'Think You Can Beat Me?' : 'Create Your Wrapped' }}</UButton>
       </div>
     </div>

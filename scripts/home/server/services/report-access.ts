@@ -1,3 +1,4 @@
+import { shareLink } from '../../../../shared/wrapped/sharing.ts'
 import type { LetterDB } from '../../letters/owner.ts'
 import type { reports, tasks } from '../database/schema.ts'
 
@@ -5,6 +6,9 @@ type Agent = typeof tasks.$inferSelect.agent
 interface OverviewRow {
   reportId: string
   shareId: string
+  isPublic: number
+  views: number
+  likes: number
   currentTask: string | null
   currentVersion: number | null
   reportVersion: number | null
@@ -31,11 +35,13 @@ export async function reportOverviews(db: LetterDB, owner: string) {
           WHERE report_id=r.id AND status IN ('awaiting_upload','queued','processing')
           ORDER BY agent LIMIT 5)
       ) END AS legacyTasks,
-      r.deleting,r.share_id AS shareId, current.id AS currentTask,r.current_version AS currentVersion,
+      coalesce(e.views,0) AS views,coalesce(e.likes,0) AS likes,
+      r.deleting,r.is_public AS isPublic,r.share_id AS shareId, current.id AS currentTask,r.current_version AS currentVersion,
       s.report_version AS reportVersion,json_extract(s.report_json,'$.summary.tokens.totalTokens') AS totalTokens,
       json_extract(s.report_json,'$.activity.activeDays') AS activeDays,a.id AS taskId,a.agent,
       CASE WHEN a.status='awaiting_upload' AND a.expires_at<=unixepoch() THEN 'expired' ELSE a.status END AS status
-    FROM reports r LEFT JOIN report_submissions s ON s.version=r.current_version AND s.report_id=r.id
+    FROM reports r LEFT JOIN report_engagement e ON e.target=r.share_id
+    LEFT JOIN report_submissions s ON s.version=r.current_version AND s.report_id=r.id
     LEFT JOIN report_tasks current ON current.id=s.task_id AND current.report_id=r.id AND current.status='ready'
     LEFT JOIN report_tasks a ON a.id=r.latest_task_id AND a.report_id=r.id AND r.deleting=0
       AND a.status IN ('awaiting_upload','queued','processing','failed')
@@ -51,7 +57,8 @@ function overview(row: OverviewRow) {
   return {
     reportId: row.reportId, agent: row.reportAgent, readOnly: !!row.archived,
     deleting: !!row.deleting, totalTokens: row.totalTokens, activeDays: row.activeDays,
-    year: 2026, shareId: row.shareId, path: '/r/' + row.shareId,
+    views: row.views, likes: row.likes,
+    year: 2026, isPublic: row.isPublic === 1 && !row.deleting, ...shareLink(row.shareId),
     current: row.currentTask && row.currentVersion ? { taskId: row.currentTask, version: row.currentVersion, reportVersion: row.reportVersion } : null,
     tasks: row.archived ? active.map(({ expired, ...task }) => ({
       ...task, credentialExpired: !!expired, canCancel: false, recoverable: false,

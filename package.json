@@ -9,6 +9,7 @@
     "deploy:home": "node scripts/home/check-release.mjs --deploy",
     "dev": "node --env-file-if-exists=.env node_modules/nuxt/bin/nuxt.mjs dev",
     "generate": "node --env-file-if-exists=.env node_modules/nuxt/bin/nuxt.mjs generate",
+    "preview:og": "node scripts/preview-og.mjs",
     "preview": "node --env-file-if-exists=.env node_modules/nuxt/bin/nuxt.mjs preview",
     "preview:worker": "pnpm run build && node --env-file-if-exists=.env node_modules/wrangler/bin/wrangler.js dev",
     "cf-typegen": "mkdir -p .wrangler/types && wrangler types .wrangler/types/worker-configuration.d.ts",
@@ -47,6 +48,7 @@
   "dependencies": {
     "@clerk/nuxt": "2.6.21",
     "@nuxt/ui": "4.10.0",
+    "@resvg/resvg-wasm": "2.6.2",
     "drizzle-orm": "0.45.2",
     "nuxt": "4.5.2",
     "stripe": "23.1.0",
@@ -64,6 +66,7 @@
     "esbuild": "0.28.1",
     "eslint": "10.7.0",
     "ofetch": "1.5.1",
+    "sharp": "0.35.2",
     "tailwindcss": "4.3.3",
     "typescript": "6.0.3",
     "vue-tsc": "3.3.8",

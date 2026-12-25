@@ -16,6 +16,12 @@ import { fixture } from './home/test-fixture.ts'
 import { upload } from './home/upload.ts'
 
 const migration = readFileSync('scripts/home/drizzle/0004_single_agent_reports.sql', 'utf8')
+function installOverviewSchema(db: DatabaseSync) {
+  for (const step of ['0007_home_control', '0008_letter_visibility', '0009_engagement', '0010_business_analytics']) {
+    db.exec(readFileSync('scripts/home/drizzle/' + step + '.sql', 'utf8'))
+  }
+}
+
 const tables = ['reports', 'report_tasks', 'report_intents', 'report_submissions', 'letter_tasks', 'report_letters']
 
 function historicalRows(db: DatabaseSync) {
@@ -79,6 +85,7 @@ for (const mixed of [false, true]) {
     assert.equal(await sha256(JSON.stringify(historicalRows(sql))), before)
     assert.deepEqual(historicalRows(sql).map(rows => rows.length), [1, 3, 3, 3, 2, 1])
     assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(), [])
+    installOverviewSchema(sql)
     const [overview] = await reportOverviews(db, 'owner')
     assert.equal(overview?.agent, mixed ? 'legacy' : 'codex')
     assert.equal(overview?.readOnly, mixed)
@@ -119,6 +126,7 @@ test('0004 archives mixed task history and empty reports, fences concurrent arch
   sql.exec(migration)
   sql.exec(readFileSync('scripts/home/drizzle/0005_report_deletion.sql', 'utf8'))
   sql.exec(readFileSync('scripts/home/drizzle/0006_deletion_schedule.sql', 'utf8'))
+  installOverviewSchema(sql)
   assert.deepEqual((await reportOverviews(f.env.WRAPPED_DB, 'other')).map(r => [r.agent, r.readOnly]), [['legacy', true]])
   const db = drizzle(f.env.WRAPPED_DB)
   const next = await createTask(db, 'owner', 'codex')
@@ -241,6 +249,7 @@ test('one overview finds every archived source even after the latest attempt clo
   f.sql.exec(readFileSync('scripts/home/drizzle/0006_deletion_schedule.sql', 'utf8'))
   const db = f.env.WRAPPED_DB
   let reads = 0
+  installOverviewSchema(f.sql)
   const [archive] = await reportOverviews({ prepare(query) {
     reads++
     assert.ok(f.sql.prepare('EXPLAIN QUERY PLAN ' + query).all('owner').some(r => String(r.detail).includes('tasks_active_report_agent')))
@@ -273,6 +282,7 @@ test('Legacy lists all five original sources, keeps siblings separate and drops 
   }
   const db = f.env.WRAPPED_DB
   const orm = drizzle(db)
+  installOverviewSchema(sql)
   const sibling = await createTask(orm, 'owner', 'codex')
   const list = async () => {
     let queries = 0

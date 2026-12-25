@@ -1,3 +1,4 @@
+import { isShareId } from '../../../shared/wrapped/sharing'
 import { clerkMiddleware } from '@clerk/nuxt/server'
 
 const authenticate = clerkMiddleware({ authorizedParties: ['https://wrapped.codetoken.cloud'] })
@@ -17,6 +18,22 @@ export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig(event)
   config.public.clerk.publishableKey = publishableKey
   config.clerk.secretKey = secretKey
+  // These two GET routes are always anonymous, including for a signed-in visitor.
+  // Do not serialize the visitor's Clerk session into the public SSR payload.
+  const path = event.path.split('?')[0]!
+  if (['GET', 'HEAD'].includes(event.method) && /^\/api\/reports\/public\/[^/]+\/og\.png$/.test(path)) return
+  const share = /^\/(?:report|api\/reports\/public)\/([^/]+)\/?$/.exec(path)
+  if (['GET', 'HEAD'].includes(event.method) && isShareId(share?.[1])) {
+    setResponseHeader(event, 'Referrer-Policy', 'no-referrer')
+    if (path.startsWith('/report/')) {
+      const query = getQuery(event)
+      if (Object.hasOwn(query, 'task') || Object.hasOwn(query, 'version')) {
+        setResponseStatus(event, 404)
+        return 'Report unavailable'
+      }
+    }
+    return
+  }
   try {
     // Preserve Clerk handshake redirects. Downstream handlers must use
     // event.context.auth({ acceptsToken: 'session_token' }) for identity.

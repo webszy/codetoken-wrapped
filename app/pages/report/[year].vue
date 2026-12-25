@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import { track } from '~/utils/analytics/events'
+import { letterNames } from '~/constants/letter-prompt'
+import { useReportEngagement } from '~/composables/useReportEngagement'
+import { useReportLetters } from '~/composables/useReportLetters'
+import { reportPreview } from '~/utils/report/preview'
+import { isShareId } from '../../../shared/wrapped/sharing'
 import { useAuth, useUser } from '@clerk/nuxt/composables'
 import { featuredReport, isPersonalReport, isWrappedReportRoute, resolveReportYear } from '~/constants/featured-report'
 import { openLetterHint, useEnvelopeTask } from '~/composables/useEnvelopeTask'
@@ -16,7 +22,8 @@ definePageMeta({
 const route = useRoute()
 const year = resolveReportYear(route.params.year)!
 // Even an empty or malformed personal link must never enter the demo branch.
-const personal = isPersonalReport(route.query)
+const shareId = isShareId(route.params.year) ? route.params.year : undefined
+const personal = !shareId && isPersonalReport(route.query)
 const saved = Object.hasOwn(route.query, 'version')
 const rawVersion = route.query.version
 const version = typeof rawVersion === 'string' && /^[1-9]\d*$/.test(rawVersion) ? Number(rawVersion) : NaN
@@ -24,16 +31,18 @@ const taskId = computed(() => year === 2026 && (!saved || Number.isSafeInteger(v
   && typeof route.query.task === 'string' ? route.query.task : '')
 const { scenario, letter, view } = route.query
 const preview = !personal && import.meta.dev && route.params.year === String(year) && (scenario !== undefined || letter !== undefined)
-const official = !personal && !preview ? featuredReport : null
+const official = !shareId && !personal && !preview ? featuredReport : null
+const target = shareId ?? official?.slug
+const engagement = target ? useReportEngagement(target) : undefined
 const edition = shallowRef<LetterEdition>()
 const reader = shallowRef<Component>()
 const finished = ref(false)
 const { siteName } = useRuntimeConfig().public
 const title = `A Letter from ${year}`
-const description = personal ? 'Check the status of your annual letter.' : `Open a letter from ${year} to see the Codex year in review from ${siteName}.`
+const description = shareId ? 'Open a shared annual coding report.' : personal ? 'Check the status of your annual letter.' : `Open a letter from ${year} to see the Codex year in review from ${siteName}.`
 const filename = `${siteName.replaceAll(' ', '-')}-${year}-Demo.png`
 useSeoMeta({ description, ogDescription: description, twitterDescription: description, themeColor: '#050a15' })
-if (personal) useSeoMeta({ robots: 'noindex, nofollow', referrer: 'no-referrer' })
+if (personal || shareId) useSeoMeta({ robots: 'noindex, nofollow', referrer: 'no-referrer' })
 useHead({ htmlAttrs: { lang: 'en' } })
 
 const root = useTemplateRef('root')
@@ -67,7 +76,7 @@ const locked = computed(() => !!task && task.state.value !== 'ready')
 const body = task ? usePersonalReport(task.confirmed, task.recheck) : undefined
 const paper = ref<'loading' | 'error' | 'ready'>('loading')
 const paperStatus = computed(() => body?.failed.value ? 'error' : paper.value)
-const reading = computed(() => phase.value === 'open' && (preview || !!official || (personal && paperStatus.value === 'ready')))
+const reading = computed(() => phase.value === 'open' && (preview || !!official || !!shareId || (personal && paperStatus.value === 'ready')))
 
 async function preparePersonal() {
   const report = body?.report.value
@@ -82,7 +91,7 @@ async function preparePersonal() {
     reader.value = component.default
     edition.value = {
       report, ...reportProfile(profile?.user.value), letters: [],
-      owner: { key, visible, readOnly: task.readOnly, recheck: task.recheck },
+      owner: collecting => useReportLetters({ key, visible, readOnly: task.readOnly, recheck: task.recheck }, report, collecting),
     }
   }
   catch {
@@ -100,6 +109,7 @@ function retryPaper() {
 function readerStatus(value: 'ready' | 'error') {
   if (personal) paper.value = value
   else status.value = value
+  if (value === 'ready') engagement?.ready()
 }
 
 function syncVisibility() {
@@ -141,7 +151,55 @@ function reset() {
   nextTick(() => root.value?.querySelector<HTMLElement>('.open')?.focus({ preventScroll: true }))
 }
 
+// Only the public projection enters this page's hydration data. Re-entering
+// the route always rechecks visibility, including back/forward cache restores.
+type SharedEdition = Pick<LetterEdition, 'report' | 'letters'>
+let shared: SharedEdition | undefined
+let unavailable = 0
+function restore(event: PageTransitionEvent) {
+  if (event.persisted) location.reload()
+}
+if (shareId) {
+  const request = useRequestFetch()
+  const key = 'shared:' + shareId
+  const { data } = await useAsyncData(key, async () => {
+    try {
+      const result = await request<{ success: boolean, data: SharedEdition }>('/api/reports/public/' + shareId, {
+        cache: 'no-store', credentials: 'omit', redirect: 'error', retry: 0,
+      })
+      return { status: 200, edition: result.success ? result.data : null }
+    }
+    catch (error) {
+      return { status: (error as { statusCode?: number }).statusCode, edition: null }
+    }
+  }, { deep: false, getCachedData: (id, app) => app.isHydrating ? app.payload.data[id] : undefined })
+  shared = data.value?.edition ?? undefined
+  if (!shared) {
+    unavailable = data.value?.status === 404 ? 404 : data.value?.status === 429 ? 429 : 503
+    if (import.meta.server) setResponseStatus(unavailable)
+  }
+  onBeforeUnmount(() => {
+    window.removeEventListener('pageshow', restore)
+    clearNuxtData(key)
+  })
+}
+
+// Build the head from the same authorized edition as the reader, during SSR.
+const demo = official ? (await official.load()).officialDemo : undefined
+const metrics = shared?.report ?? demo?.report
+if (target && metrics) {
+  const { title, description, url, image } = await reportPreview(target, metrics, demo?.nickname)
+  useSeoMeta({
+    title, description, ogType: 'website', ogSiteName: siteName, ogTitle: title, ogDescription: description, ogUrl: url,
+    ogImage: image, ogImageWidth: 1200, ogImageHeight: 630, ogImageType: 'image/png', ogImageAlt: description,
+    twitterCard: 'summary_large_image', twitterTitle: title, twitterDescription: description, twitterImage: image,
+  })
+  useHead({ link: [{ rel: 'canonical', href: url }] })
+}
+
 onMounted(async () => {
+  if (shareId) window.addEventListener('pageshow', restore)
+  if (unavailable) return
   // Home links send only their origin. Reloads can retain that referrer.
   const [navigation] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[]
   const fromHome = navigation?.type === 'navigate' && document.referrer === location.origin + '/'
@@ -150,6 +208,7 @@ onMounted(async () => {
   try {
     scene = createEnvelopeScene(root.value!, () => {
       phase.value = 'open'
+      track('envelope_open', { entry_point: 'envelope' })
       if (!edition.value) nextTick(() => root.value?.querySelector<HTMLElement>('.repeat')?.focus({ preventScroll: true }))
     })
     if (task) {
@@ -174,15 +233,26 @@ onMounted(async () => {
       reader.value = component.default
       return
     }
-    if (official) {
-      const [{ officialDemo }, component] = await Promise.all([
-        official.load(),
+    if (shared) {
+      const [component] = await Promise.all([
+        import('~/components/report/LetterReader.vue'), cover.value?.decode(), glove.value?.decode(),
+      ])
+      if (!scene) return
+      edition.value = {
+        report: shared.report, letters: shared.letters,
+        nickname: letterNames[shared.report.companions[0]!], avatarUrl: '',
+      }
+      reader.value = component.default
+      return
+    }
+    if (demo) {
+      const [component] = await Promise.all([
         import('~/components/report/LetterReader.vue'),
         cover.value?.decode(),
         glove.value?.decode(),
       ])
       if (!scene) return
-      edition.value = officialDemo
+      edition.value = demo
       reader.value = component.default
       return
     }
@@ -214,7 +284,15 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main ref="root" class="report" :data-arrival="arrival" :class="{ proof: preview || personal || !!official, reading, finished }">
+  <main v-if="unavailable" class="grid min-h-dvh place-items-center px-6">
+    <UiAsyncState
+      status="empty" :title="unavailable === 404 ? 'Report unavailable' : 'Could not load this report'"
+      :description="unavailable === 404 ? 'This link is private or no longer available.' : 'Please try again later.'"
+    >
+      <template #actions><UButton to="/" variant="soft">Back to CodeToken Wrapped</UButton></template>
+    </UiAsyncState>
+  </main>
+  <main v-else ref="root" class="report" :data-arrival="arrival" :class="{ proof: preview || personal || !!official || !!shareId, reading, finished }">
     <svg width="0" height="0" aria-hidden="true" class="absolute">
       <defs>
         <clipPath id="envelope-flap" clipPathUnits="objectBoundingBox">
@@ -252,7 +330,7 @@ onBeforeUnmount(() => {
       </svg>
     </UButton>
 
-    <MarketingHero class="intro" :eyebrow="personal ? 'AI CODING ✦ YEAR IN REVIEW' : 'CODEX ✦ YEAR IN REVIEW'" :title="title">
+    <MarketingHero class="intro" :eyebrow="personal || shareId ? 'AI CODING ✦ YEAR IN REVIEW' : 'CODEX ✦ YEAR IN REVIEW'" :title="title">
       <template #title>A Letter from <i>{{ year }}</i></template>
     </MarketingHero>
     <div class="stage">
@@ -268,6 +346,7 @@ onBeforeUnmount(() => {
       <div class="letter" :aria-hidden="phase !== 'open'">
         <component
           :is="reader" v-if="edition" :edition="edition" :open="reading"
+          :engagement="engagement?.state" @like="engagement?.like()" @share="engagement?.share()"
           @ready="readerStatus('ready')" @error="readerStatus('error')" @replay="reset" @finish="finished = $event"
         />
         <div v-if="personal && phase === 'open' && !reading" class="relative grid h-full place-items-center text-center">

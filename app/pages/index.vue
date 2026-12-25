@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { track } from '~/utils/analytics/events'
 import CreatorProjectDock from '~/components/CreatorProjectDock.vue'
 import { featuredReportUrl } from '~/constants/featured-report'
 import { createWrappedPrompt, reportYear } from '~/constants/prompt'
@@ -163,6 +164,7 @@ onBeforeUnmount(() => {
               item: 'grow rounded-full text-white/75 hover:text-white has-data-[state=checked]:bg-white has-data-[state=checked]:text-black has-[:focus-visible]:outline-2 outline-offset-2 outline-white',
               label: 'cursor-pointer text-inherit whitespace-nowrap',
             }"
+            @update:model-value="agent => track('select_agent', { agent, report_year: reportYear, entry_point: 'homepage' })"
           />
           <PromptBar v-model:agent="selectedAgent" :prompt="wrappedPrompt" />
           <a
@@ -172,6 +174,7 @@ onBeforeUnmount(() => {
             referrerpolicy="origin"
             class="featured-report"
             data-reveal
+            @click="track('official_demo_click', { report_year: reportYear, entry_point: 'homepage' })"
           >
             <UIcon name="i-lucide-sparkles" class="size-[18px] shrink-0 text-secondary-300" aria-hidden="true" />
             View @WalterAIBuilder's {{ reportYear }} Wrapped

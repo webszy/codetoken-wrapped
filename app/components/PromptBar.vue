@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { formatReportNumber } from '~/utils/report/format-number'
+import { promptParams, track } from '~/utils/analytics/events'
+import { formatReportNumber, fullReportNumber } from '~/utils/report/format-number'
 import { writePrompt } from '~/utils/prompt-clipboard'
 import { privateReportPath, taskLabels, useReportAccess, type Attempt, type Overview } from '~/composables/useReportAccess'
 import { isProduct, products, type Product } from '../../shared/wrapped/products.ts'
@@ -42,6 +43,7 @@ const { text, busy, decision, notice, prepare, restore, reset, selectReport, che
 const reportsOpen = useState('wrapped-reports-open', () => false)
 const access = useReportAccess(owner, reportsOpen)
 const { reports, history, listing, selected, removing, panelState, refreshFailed } = access
+const { pending: sharing, review, changeSharing, reviewLetters, changeLetter } = useReportLink(reports, useSharingNotice())
 const refreshing = computed(() => panelState.value === 'refreshing')
 const accessState = computed(() => {
   if (panelState.value === 'loading') return 'loading'
@@ -78,7 +80,7 @@ async function manage(selected: Overview['agent'], reportId?: string, attempt?: 
   agent.value = selected
   await nextTick()
   if (owner.value !== account) return
-  showConsent()
+  showConsent('management')
   if (attempt) await restore(attempt.taskId)
   else selectReport(reportId)
 }
@@ -189,13 +191,14 @@ function scrollToEnd(element: HTMLElement, signal: AbortSignal) {
   })
 }
 
-function showConsent() {
+function showConsent(entry: 'homepage' | 'management' = 'homepage') {
   if (!isProduct(agent.value) || state.value === 'copying') return
   closeLetters()
   decision.value = undefined
   notice.value = ''
   cancelling.value = false
   forceFull.value = false
+  if (!privacyOpen.value) track('open_prompt_dialog', { ...promptParams(agent.value, workflow.value), entry_point: entry })
   privacyOpen.value = true
 }
 
@@ -215,6 +218,7 @@ async function confirmCopy() {
   const copy = new AbortController()
   activeCopy = copy
   state.value = 'copying'
+  const params = promptParams(agent.value, workflow.value)
   let prepared = false
   try {
     if (cancelling.value) {
@@ -237,13 +241,21 @@ async function confirmCopy() {
       prepared = true
       return true
     }, copy.signal, forceFull.value)
-    if (copy.signal.aborted || !prepared || (!local.value && !text.value)) return
+    if (copy.signal.aborted) return
+    if (!prepared || (!local.value && !text.value)) {
+      if (!decision.value && notice.value) track('copy_prompt_failed', { ...params, result: 'failure', error_category: 'preparation' })
+      return
+    }
     if (!written) throw new Error('CLIPBOARD_DENIED')
     state.value = 'success'
+    track('copy_prompt', { ...params, result: 'success' })
     resetTimer = setTimeout(() => { state.value = 'idle' }, 2000)
   }
   catch {
-    if (!copy.signal.aborted && prepared) state.value = 'error'
+    if (!copy.signal.aborted && prepared) {
+      state.value = 'error'
+      track('copy_prompt_failed', { ...params, result: 'failure', error_category: 'clipboard' })
+    }
   }
   finally {
     if (activeCopy === copy) {
@@ -614,13 +626,57 @@ onBeforeUnmount(() => {
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
                   <UButton
-                    v-if="report.current" :href="privateReportPath(report.current)" external target="_blank"
+                    v-if="report.current && product !== 'legacy'" :href="report.isPublic ? report.shareUrl : privateReportPath(report.current)"
+                    external target="_blank" rel="noopener noreferrer" color="secondary" variant="soft" trailing-icon="i-lucide-arrow-up-right"
+                  >My Link</UButton>
+                  <UButton
+                    v-if="report.current && (product === 'legacy' || report.isPublic)" :href="privateReportPath(report.current)" external target="_blank"
                     rel="noopener noreferrer" color="secondary" variant="soft">View</UButton>
                   <UButton v-if="product !== 'legacy' && !report.tasks.length" color="secondary" variant="soft" @click="manage(product, report.reportId)">
                     {{ report.current ? 'Regenerate' : 'Create Wrapped' }}
                   </UButton>
-                  <UButton v-if="report.current" :disabled="refreshing" variant="link" @click="access.load(report.reportId)">History</UButton>
-                  <UButton color="error" variant="ghost" :disabled="refreshing" @click="deleteTarget = report">Delete</UButton>
+                  <UButton v-if="report.current" :disabled="refreshing || !!sharing" variant="link" @click="access.load(report.reportId)">History</UButton>
+                  <UButton color="error" variant="ghost" :disabled="refreshing || !!sharing" @click="deleteTarget = report">Delete</UButton>
+                </div>
+                <div v-if="product !== 'legacy' && report.current" class="space-y-2 border-t border-white/10 pt-2 text-xs">
+                  <div class="grid grid-cols-2 gap-2 [&_.ds-price]:text-base">
+                    <UiMetric label="Views" :value="fullReportNumber(report.views)" />
+                    <UiMetric label="Likes" :value="fullReportNumber(report.likes)" />
+                  </div>
+                  <p>
+                    <strong>{{ report.isPublic ? 'Public' : 'Private' }}</strong> · Sharing lets anyone with the link read and download this report and future versions for this agent. AI letters need separate approval.
+                  </p>
+                  <a v-if="report.isPublic" :href="report.shareUrl" target="_blank" rel="noopener noreferrer" class="block select-all break-all text-secondary-200">{{ report.shareUrl }}</a>
+                  <div class="flex flex-wrap gap-2">
+                    <UButton
+                      variant="soft" color="secondary" :icon="report.isPublic ? 'i-lucide-copy' : 'i-lucide-share-2'"
+                      :title="report.isPublic ? 'Copy link' : 'Enable sharing and copy link'"
+                      :disabled="refreshing || !!sharing || !!removing || refreshFailed" @click="changeSharing(report, true)"
+                    >Share</UButton>
+                    <template v-if="report.isPublic">
+                      <UButton
+                        variant="ghost" color="neutral" icon="i-lucide-link-2-off" :disabled="refreshing || !!sharing || !!removing"
+                        @click="changeSharing(report, false)"
+                      >Stop Sharing</UButton>
+                      <UButton variant="link" :disabled="refreshing || !!sharing || !!removing" @click="reviewLetters(report)">
+                        {{ review?.reportId === report.reportId ? 'Hide details' : 'Review AI letters' }}
+                      </UButton>
+                    </template>
+                  </div>
+                  <UiAsyncState
+                    v-if="report.isPublic && review?.reportId === report.reportId"
+                    :status="review.status" :title="review.status === 'loading' ? 'Loading letters' : 'No AI letters for this version'"
+                  >
+                    <div v-for="item in review.letters" :key="item.id" class="space-y-1 wrap-anywhere">
+                      <strong>{{ letterNames[item.agent] }} · {{ item.isPublic ? 'Public' : 'Private' }}</strong>
+                      <p>{{ item.retrospective }}</p>
+                      <p>{{ item.outlook }}</p>
+                      <UButton
+                        variant="soft" color="secondary" :disabled="refreshing || !!sharing || !!removing"
+                        @click="changeLetter(report, item)"
+                      >{{ item.isPublic ? 'Make letter private' : 'Publish this letter' }}</UButton>
+                    </div>
+                  </UiAsyncState>
                 </div>
               </template>
               <template v-else>
@@ -628,7 +684,7 @@ onBeforeUnmount(() => {
                 <UButton color="secondary" variant="soft" @click="manage(product)">Create Wrapped</UButton>
               </template>
             </article>
-            <UButton color="neutral" variant="ghost" icon="i-lucide-rotate-ccw" :aria-busy="refreshing" :disabled="refreshing || !!removing" @click="access.load()">Refresh</UButton>
+            <UButton color="neutral" variant="ghost" icon="i-lucide-rotate-ccw" :aria-busy="refreshing" :disabled="refreshing || !!removing || !!sharing" @click="access.load()">Refresh</UButton>
           </template>
         </UiAsyncState>
       </template>

@@ -121,7 +121,7 @@ for (const kind of ['statistics','letter'] as const) {
 }
 
 test('concurrent Legacy deletes are scoped, repeated cleanup cannot touch a replacement', async (t) => {
-  const f = await fixture(t, 6, 'all')
+  const f = await fixture(t, 9, 'all')
   const db = f.env.WRAPPED_DB
   const other = await createTask(drizzle(db), 'owner', 'codex')
   const results = await Promise.all([deleteReport(db, 'owner','annual'), deleteReport(db, 'owner','annual')])

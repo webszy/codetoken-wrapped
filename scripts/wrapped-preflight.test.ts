@@ -22,7 +22,7 @@ test('read-only keyset preflight handles historical All, non-current versions, l
     db.exec('PRAGMA query_only=OFF')
     if (stage === 3) apply(migrations.slice(4, 6))
     if (stage === 5) await guardedMigration(read, async (pending: typeof migrations) => {
-      assert.deepEqual(pending.map(p => p.name), ['0006_deletion_schedule.sql', '0007_home_control.sql'])
+      assert.deepEqual(pending.map(p => p.name), ['0006_deletion_schedule.sql', '0007_home_control.sql', '0008_letter_visibility.sql', '0009_engagement.sql', '0010_business_analytics.sql'])
       apply(pending.slice(0, 1))
       db.exec('PRAGMA query_only=ON')
       assert.deepEqual(await preflight(read), expected)
@@ -30,6 +30,7 @@ test('read-only keyset preflight handles historical All, non-current versions, l
       apply(pending.slice(1))
     }, true, () => {})
   }
+  assert.equal(db.prepare('SELECT count(*) n FROM report_letters WHERE is_public=0').get()!.n, 34)
   db.exec('DROP TRIGGER immutable_submission_scope; UPDATE report_submissions SET report_version=NULL WHERE version=11')
   assert.equal((await preflight(read)).errors.version, 1)
 })
@@ -69,7 +70,7 @@ test('any invalid history stops the actual migration callback without leaking or
   const { report_json: json } = read('SELECT report_json FROM report_submissions WHERE version=11')[0]!
   db.prepare("UPDATE report_submissions SET digest=? WHERE version=11").run(await sha256(json as string))
   await guardedMigration(read, (pending: typeof migrations) => {
-    assert.equal(pending.length, 4)
+    assert.equal(pending.length, migrations.length - 4)
     assert.deepEqual(pending.map(p => p.name), migrations.slice(4).map(p => p.name))
     assert.ok(pending[0].sql.indexOf('CREATE INDEX submissions_report_version') < pending[0].sql.indexOf('WITH source_product'))
     for (const step of pending) {

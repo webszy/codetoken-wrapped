@@ -33,11 +33,10 @@ export default defineNuxtConfig({
     wrangler: { configPath: './wrangler.jsonc', persistDir: './.wrangler/state/v3' },
     clerk: { secretKey: '' },
     public: {
+      gaMeasurementId: '', gaDebug: false, gaAppVersion: '09.1',
       siteName: 'CodeToken Wrapped',
       siteUrl: process.env.NODE_ENV === 'development' ? 'http://localhost:3000' : 'https://wrapped.codetoken.cloud',
       siteDescription: 'Discover your year in AI coding with CodeToken Wrapped.',
-      // Enable once the owner API and personal report route ship together.
-      reportLinksEnabled: process.env.NUXT_PUBLIC_REPORT_LINKS_ENABLED === 'true',
       clerkConfigured: false, creemPaymentEnabled,
       clerk: { publishableKey: '' },
     },

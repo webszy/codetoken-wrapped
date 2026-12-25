@@ -1,30 +1,30 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { setImmediate as settle } from 'node:timers/promises'
-import { effectScope, ref } from 'vue'
+import { effectScope, shallowRef } from 'vue'
+import type { Overview } from '../app/composables/useReportAccess.ts'
 import { useReportLink } from '../app/composables/useReportLink.ts'
-
-const origin = 'https://wrapped.example'
-const link = { path: '/r/stable', views: 43, likes: 0, isPublic: false }
-const success = (data: unknown) => ({ success: true, data })
+import { shareLink } from '../shared/wrapped/sharing.ts'
 
 function setup(t: TestContext) {
-  const requests: { url: string, body?: unknown }[] = []
+  const link = shareLink(crypto.randomUUID())
+  const initial: Overview = {
+    ...link, views: 0, likes: 0, reportId: crypto.randomUUID(), isPublic: false, year: 2026, agent: 'codex', tasks: [],
+    current: { version: 10, reportVersion: 1, taskId: crypto.randomUUID() }, activeDays: 4, totalTokens: 42, deleting: false,
+  }
+  const reports = shallowRef([initial])
   const responses: unknown[] = []
+  const requests: unknown[] = []
   const copied: string[] = []
   const messages: string[] = []
-  const owner = ref<string>()
-  const scope = effectScope()
-  const clipboard = { writeText: async (url: string) => { copied.push(url) } }
-  const fetch = async (url: string, options: { body?: unknown, cache: string }) => {
+  const clipboard = { writeText: async (text: string) => { copied.push(text) } }
+  const fetch = async (url: string, options: RequestInit) => {
+    assert.equal(url, '/api/reports/' + initial.reportId + '/sharing')
     assert.equal(options.cache, 'no-store')
-    requests.push({ url, body: options.body })
-    if (!responses.length) throw new Error('Unavailable')
-    return responses.shift()
+    requests.push(options.body ? JSON.parse(String(options.body)) : 'GET')
+    const data = await responses.shift()
+    return Response.json({ success: true, data })
   }
-  for (const [target, key, value] of [
-    [globalThis, '$fetch', fetch], [globalThis, 'location', { origin }], [navigator, 'clipboard', clipboard],
-  ] as const) {
+  function mock(target: object, key: string, value: unknown) {
     const previous = Object.getOwnPropertyDescriptor(target, key)
     Object.defineProperty(target, key, { configurable: true, value })
     t.after(() => {
@@ -32,110 +32,85 @@ function setup(t: TestContext) {
       else Reflect.deleteProperty(target, key)
     })
   }
-  const state = scope.run(() => useReportLink(owner, title => messages.push(title)))!
+  mock(globalThis, 'fetch', fetch)
+  mock(navigator, 'clipboard', clipboard)
+  const scope = effectScope()
+  const state = scope.run(() => useReportLink(reports, title => messages.push(title)))!
   t.after(() => scope.stop())
-  return { ...state, owner, messages, requests, responses, copied, clipboard }
+  return { ...state, reports, initial, link, responses, requests, copied, clipboard, messages, mock }
 }
 
-test('no requests for guests, no link for drafts, late reads cannot cross accounts', async (t) => {
+test('T02: public state survives clipboard denial and copy retries never publish twice', async (t) => {
   const s = setup(t)
+  const copy = s.clipboard.writeText
+  s.clipboard.writeText = async () => { throw new Error('denied') }
+  s.responses.push({ ...s.link, isPublic: true }, { ...s.link, isPublic: false })
+  await s.changeSharing(s.initial, true)
+  assert.equal(s.reports.value[0]!.isPublic, true)
+  assert.match(s.messages[0]!, /public.*manually/)
+  s.clipboard.writeText = copy
+  await s.changeSharing(s.reports.value[0]!, true)
+  assert.deepEqual(s.copied, [s.link.shareUrl])
+  assert.equal(s.messages[1], 'Link copied!')
+  await s.changeSharing(s.reports.value[0]!, false)
+  assert.equal(s.messages.at(-1), 'Sharing stopped.')
+  assert.equal(s.reports.value[0]!.isPublic, false)
+  assert.deepEqual(s.requests, [{ isPublic: true, version: 10 }, { isPublic: false, version: 10 }])
+})
+
+test('WebKit clipboard starts in the click and receives the URL only after the server confirms', async (t) => {
+  const s = setup(t)
+  const response = Promise.withResolvers<unknown>()
+  s.responses.push(response.promise)
+  let started = false
+  s.mock(globalThis, 'ClipboardItem', class {
+    data: Record<string, Promise<Blob>>
+    constructor(data: Record<string, Promise<Blob>>) { this.data = data }
+  })
+  s.mock(navigator, 'clipboard', { write: async ([item]: { data: Record<string, Promise<Blob>> }[]) => {
+    started = true
+    s.copied.push(await (await item!.data['text/plain']!).text())
+  } })
+  const pending = s.changeSharing(s.initial, true)
+  assert.ok(started)
+  assert.deepEqual(s.copied, [])
+  await s.changeSharing(s.initial, true)
+  response.resolve({ ...s.link, isPublic: true })
+  await pending
+  assert.equal(s.requests.length, 1)
+  assert.deepEqual(s.copied, [s.link.shareUrl])
+})
+
+test('drafts, wrong links and responses after logout cannot populate the clipboard', async (t) => {
+  const s = setup(t)
+  const draft = { ...s.initial, current: null }
+  s.reports.value = [draft]
+  await s.changeSharing(draft, true)
   assert.equal(s.requests.length, 0)
-  s.responses.push(success(null))
-  s.owner.value = 'first'
-  await settle()
-  assert.equal(s.status.value, 'ready')
-  assert.equal(s.report.value, null)
+  s.reports.value = [s.initial]
+  s.responses.push({ ...s.link, isPublic: true, shareUrl: 'https://example.org/' })
+  await s.changeSharing(s.initial, true)
+  assert.equal(s.reports.value[0]!.isPublic, false)
   const late = Promise.withResolvers<unknown>()
-  s.responses.push(late.promise, success(null))
-  const refresh = s.refresh()
-  s.owner.value = 'second'
-  late.resolve(success(link))
-  await refresh
-  assert.equal(s.report.value, null)
-  assert.equal(s.requests.length, 3)
-})
-
-test('each open reads fresh stats and visibility, stale responses and read failures cannot overwrite them', async (t) => {
-  const s = setup(t)
-  const late = Promise.withResolvers<unknown>()
-  const latest = { ...link, views: 44, likes: 2, isPublic: true }
-  s.responses.push(success(link), late.promise, success(latest))
-  s.owner.value = 'owner'
-  await settle()
-  s.open.value = true
-  assert.equal(s.status.value, 'loading')
-  s.open.value = false
-  s.open.value = true
-  await settle()
-  late.resolve(success(link))
-  await settle()
-  assert.deepEqual(s.report.value, latest)
-  assert.deepEqual(s.requests.map(r => r.url), Array(3).fill('/api/reports/me'))
-  await s.refresh()
-  assert.equal(s.status.value, 'error')
-  assert.deepEqual(s.report.value, latest)
-  await s.changeSharing(false)
-  assert.equal(s.requests.length, 4)
-})
-
-test('private report publishes once before copying, public share only copies, stop keeps path and counts', async (t) => {
-  const s = setup(t)
-  const publish = Promise.withResolvers<unknown>()
-  s.responses.push(success(link), publish.promise, success(link))
-  s.owner.value = 'owner'
-  await settle()
-  await s.changeSharing(false)
-  const saving = s.changeSharing(true)
-  await s.changeSharing(true)
-  assert.equal(s.pending.value, 'share')
+  s.responses.push(late.promise)
+  const pending = s.changeSharing(s.initial, true)
+  s.reports.value = []
+  late.resolve({ ...s.link, isPublic: true })
+  await pending
   assert.deepEqual(s.copied, [])
-  publish.resolve(success({ ...link, isPublic: true }))
-  await saving
-  assert.equal(s.report.value?.isPublic, true)
-  await s.changeSharing(true)
-  await s.changeSharing(false)
-  assert.deepEqual(s.requests.slice(1), [true, false].map(isPublic => ({
-    url: '/api/reports/me/sharing', body: { isPublic },
-  })))
-  assert.deepEqual(s.report.value, link)
-  assert.deepEqual(s.copied, [origin + link.path, origin + link.path])
-  assert.deepEqual(s.messages, ['Link copied', 'Link copied', 'Sharing stopped'])
+  assert.deepEqual(s.reports.value, [])
 })
 
-test('failed updates retain server state, failed copy does not undo successful publication', async (t) => {
+test('owner reviews a specific text before publishing and closing clears the review', async (t) => {
   const s = setup(t)
-  s.responses.push(success(link))
-  s.owner.value = 'owner'
-  await settle()
-  await s.changeSharing(true)
-  assert.deepEqual(s.report.value, link)
-  assert.equal(s.pending.value, undefined)
-  s.clipboard.writeText = async () => { throw new Error('Denied') }
-  s.responses.push(success({ ...link, isPublic: true }))
-  await s.changeSharing(true)
-  await s.changeSharing(false)
-  assert.equal(s.report.value?.isPublic, true)
-  assert.deepEqual(s.copied, [])
-  assert.deepEqual(s.messages, ['Could not share report', 'Report is public. Could not copy link.', 'Could not stop sharing'])
-})
-
-test('rejects unexpected paths, missing counters, mismatched mutations and old-session publications', async (t) => {
-  const s = setup(t)
-  const late = Promise.withResolvers<unknown>()
-  s.responses.push(success({ ...link, path: '//example.com' }), success({ ...link, likes: undefined }),
-    success(link), success(link), late.promise)
-  s.owner.value = 'owner'
-  await settle()
-  assert.equal(s.status.value, 'error')
-  await s.refresh()
-  assert.equal(s.status.value, 'error')
-  await s.refresh()
-  await s.changeSharing(true)
-  assert.equal(s.report.value?.isPublic, false)
-  const publishing = s.changeSharing(true)
-  s.owner.value = undefined
-  late.resolve(success({ ...link, isPublic: true }))
-  await publishing
-  assert.equal(s.report.value, null)
-  assert.deepEqual(s.copied, [])
+  const report = { ...s.initial, isPublic: true }
+  s.reports.value = [report]
+  const letter = { id: crypto.randomUUID(), digest: 'a'.repeat(64), agent: 'codex', isPublic: false, outlook: 'Tomorrow.' }
+  s.responses.push({ version: 10, letters: [letter] }, { letter: { id: letter.id, isPublic: true, version: 10 } })
+  await s.reviewLetters(report)
+  await s.changeLetter(report, s.review.value!.letters[0]!)
+  assert.deepEqual(s.requests, ['GET', { letter: { id: letter.id, digest: letter.digest, version: 10, isPublic: true } }])
+  assert.equal(s.review.value?.letters[0]?.isPublic, true)
+  s.reports.value = []
+  assert.equal(s.review.value, undefined)
 })

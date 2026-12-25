@@ -38,8 +38,35 @@ for (const path of assets) {
 }
 console.log('Verified headers and bytes for', paths.length - 1, 'versioned assets, latest.json and', assets.length - paths.length, 'stable assets')
 
+if (featuredReport) {
+  const page = await request(featuredReportUrl, 200)
+  const head = (await page.text()).split('</head>')[0]
+  const path = '/api/reports/public/' + featuredReport.slug + '/og.png'
+  const matches = [...head.matchAll(/<meta property="og:image" content="([^"]+)"/g)]
+  assert.equal(matches.length, 1)
+  const url = new URL(matches[0][1])
+  assert.equal(url.origin, 'https://wrapped.codetoken.cloud')
+  assert.equal(url.pathname, path)
+  assert.match(url.search, /^\?v=[a-f0-9]{24}$/)
+  assert.ok(head.includes('<meta name="twitter:card" content="summary_large_image">'))
+  assert.ok(head.includes('<meta name="twitter:image" content="' + url.href + '">'))
+  assert.ok(head.includes('<link rel="canonical" href="' + url.origin + featuredReportUrl + '">'))
+  await (await request(path + '?v=invalid', 404)).body?.cancel()
+  const image = await request(path + url.search, 200)
+  assert.equal(image.headers.get('content-type'), 'image/png')
+  assert.equal(image.headers.get('cache-control'), 'private, no-store')
+  const bytes = Buffer.from(await image.arrayBuffer())
+  assert.equal(bytes.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
+  assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [1200, 630])
+}
+
 const id = crypto.randomUUID()
-const rejected = ['/report/' + id]
+for (const path of ['/report/' + id, '/api/reports/public/' + id, '/api/reports/public/' + id + '/og.png']) {
+  const response = await request(path, 404)
+  assert.equal(response.headers.get('cache-control'), 'private, no-store')
+  await response.body?.cancel()
+}
+const rejected = [`/report/${id}?task=private`, `/api/reports/public/${id}?version=1`]
 if (featuredReport) rejected.push(featuredReportUrl + '?task=' + id, featuredReportUrl + '?version=')
 for (const path of rejected) {
   await (await request(path, 404)).body?.cancel()
@@ -71,11 +98,11 @@ for (const path of pages) {
 }
 
 // No cookies or live task IDs. Even credential errors must never be cached.
-const reads = ['/api/reports/overview', `/api/reports/${id}/versions/1`, `/api/report-tasks/${id}`]
-const writes = ['/api/report-tasks', `/api/report-tasks/${id}/reissue`, `/api/letter-tasks/${id}/reissue`,
+const reads = ['/api/reports/overview', `/api/reports/${id}/sharing`, `/api/reports/${id}/versions/1`, `/api/report-tasks/${id}`]
+const writes = ['/api/report-tasks', `/api/reports/${id}/sharing`, `/api/report-tasks/${id}/reissue`, `/api/letter-tasks/${id}/reissue`,
   `/api/report-tasks/${id}/submit`, `/api/letter-tasks/${id}/submit`]
-for (const path of [...reads, ...writes]) {
-  const response = await request(path, 401, reads.includes(path) ? 'GET' : 'POST')
+for (const [path, method] of [...reads.map(path => [path, 'GET']), ...writes.map(path => [path, 'POST'])]) {
+  const response = await request(path, 401, method)
   assert.equal(response.headers.get('cache-control'), 'private, no-store', path)
   const body = await response.json()
   assert.equal(body.success, false)

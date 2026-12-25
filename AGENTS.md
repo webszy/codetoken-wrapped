@@ -26,3 +26,12 @@ pnpm dev
 ```
 
 开发服务器打开 `/dev/design-system` 查看组件的 Ready、Loading、Empty 和 Error 状态。
+
+## 年度报告 OG 分享图
+
+- 只在 `scripts/home/server/services/preview-svg.ts` 排版 1200 × 630 sRGB PNG。保持复古证书的象牙白纸纹、金色双线与枝叶、酒红衬线主数字、右侧火漆和底部品牌。网站首页、信封和报告长图各自独立。文字必须动态渲染，按实际字形宽度适配。
+- `public/report/certificate/stationery.png` 合并纸张、边框及外围植物。各级透明火漆单独放在同目录。服务端字体在 `scripts/home/server/assets/og/`，中文回退用 `public/report/og-noto-serif-sc.ttf`，更新字体时同步 `public/report/font-licenses.txt`。
+- 只使用已授权的公开快照。由 `app/utils/report/preview.ts` 将原始 Token 数传给 `resolveAnnualLevel`，`annualLevelLabel` 生成称号。禁止在图片代码中复制等级门槛或用格式化数字判断等级。缺少公开名时图中用 Anonymous，不从 Clerk、邮箱、寄语或访问者资料补全。
+- 已有业务等级需要新素材时，放入 `level-NN.png`，按 `scripts/home/server/services/certificate-assets.ts` 的 `levelSeals` 用等级编号登记路径和尺寸。当前画布为 320 × 320 透明像素，正面蜡体约 280 像素高，左上光源，保留接触阴影。构建清单自动读取映射。同步增加预览样本，避免在渲染器中新增等级分支。
+- 图片接口每次先校验当前公开权限及版本。`render-preview.ts` 只读本地素材，按需取当前印章，用 Resvg Wasm 合成，在单个 Worker 实例中最多保留 8 张成图。修改模板、字体或素材后递增 `preview.ts` 的 `template`，保持 `private, no-store`，禁止由查询参数选择历史版本或外部资源。
+- 运行 `pnpm preview:og` 和 `node --test scripts/wrapped-og.test.ts`。查看 `docs/previews/certificate/` 的各等级原图和 600、360 像素缩略图，核对超长名称、中文、极值、基线、印章及等级。

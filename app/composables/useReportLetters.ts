@@ -1,14 +1,18 @@
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
 import { letterProducts, type LetterProduct } from '../constants/letter-prompt.ts'
 import type { CompanionLetter } from '../utils/report/companions.ts'
-import type { LetterEdition } from '../utils/report/letter-book.ts'
 import type { LetterData } from '../utils/report/letter-data.ts'
 import { writePrompt } from '../utils/prompt-clipboard.ts'
 import { pollDelay, retryDelay, type ReportKey } from './useEnvelopeTask.ts'
 import { parseSlot, useLetterPrompt, type Slot } from './useLetterPrompt.ts'
 
 type Report = Pick<LetterData, 'year' | 'through' | 'companions'>
-type Owner = NonNullable<LetterEdition['owner']>
+interface Owner {
+  key: ReportKey
+  visible: Readonly<Ref<boolean>>
+  readOnly?: Readonly<Ref<boolean>>
+  recheck: (status?: number) => void
+}
 type Action = 'create' | 'reissue' | 'replace'
 type Row = Slot & { expiresAt?: string | null, letter?: { language: string | null, retrospective: string | null, outlook: string | null } | null }
 

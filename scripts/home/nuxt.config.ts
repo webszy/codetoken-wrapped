@@ -1,11 +1,12 @@
 import { fileURLToPath } from 'node:url'
 import { addServerHandler, installModule } from 'nuxt/kit'
+import { sharePattern } from '../../shared/wrapped/sharing'
 import { reportYear } from '../../app/constants/prompt'
 import { featuredReport } from '../../app/constants/featured-report'
 import project from '../../nuxt.config'
 
 // Use the Wrapped pages without importing the starter's billing, D1 or API routes.
-const { siteName, siteDescription, siteUrl, reportLinksEnabled } = project.runtimeConfig?.public ?? {}
+const { gaMeasurementId, gaDebug, gaAppVersion, siteName, siteDescription, siteUrl } = project.runtimeConfig?.public ?? {}
 const icons = project.icon && project.icon.clientBundle?.icons
 
 export default defineNuxtConfig({
@@ -15,7 +16,11 @@ export default defineNuxtConfig({
   modules: [
     '@nuxt/ui',
     async (_, nuxt) => {
-      if (nuxt.options.dev) return
+      const operator = { middleware: true, handler: fileURLToPath(new URL('./server/operator.ts', import.meta.url)) }
+      if (nuxt.options.dev) {
+        addServerHandler(operator)
+        return
+      }
       await installModule('@clerk/nuxt', {
         skipServerMiddleware: true,
         signInForceRedirectUrl: '/',
@@ -50,6 +55,7 @@ export default defineNuxtConfig({
         middleware: true,
         handler: fileURLToPath(new URL('./server/auth.ts', import.meta.url)),
       })
+      addServerHandler(operator)
     },
   ],
   build: { transpile: ['@clerk/nuxt'] },
@@ -68,7 +74,7 @@ export default defineNuxtConfig({
   app: project.app,
   runtimeConfig: {
     clerk: { secretKey: '' },
-    public: { siteName, siteDescription, siteUrl, reportLinksEnabled, clerk: { publishableKey: '' } },
+    public: { gaMeasurementId, gaDebug, gaAppVersion, siteName, siteDescription, siteUrl, clerk: { publishableKey: '' } },
   },
   hooks: {
     'app:resolve'(app) {
@@ -78,16 +84,23 @@ export default defineNuxtConfig({
     },
     'pages:extend'(pages) {
       const included = pages.filter(page => ['/', '/privacy', '/terms'].includes(page.path) || page.name === 'report-year')
-      // Only the annual route and the named official snapshot are public candidates.
+      // The identifier pattern excludes years and the named snapshot.
       const report = included.find(page => page.name === 'report-year')
       if (!report) throw new Error('Missing Wrapped report page')
-      const reportPaths = [reportYear, featuredReport?.slug].filter(Boolean).join('|')
+      const reportPaths = [reportYear, featuredReport?.slug, sharePattern].filter(Boolean).join('|')
       report.path = `/report/:year(${reportPaths})`
       pages.splice(0, pages.length, ...included)
+      pages.push({
+        name: 'operator-stats', path: '/admin/stats',
+        file: fileURLToPath(new URL('../../app/operator/OperatorStatsPage.vue', import.meta.url)),
+        meta: { layout: false },
+      })
     },
   },
   nitro: {
     preset: 'cloudflare-module',
+    experimental: { wasm: true },
+    wasm: { esmImport: true },
     // Keep wrangler.home.jsonc authoritative, separate from the SaaS Worker.
     cloudflare: { nodeCompat: true, deployConfig: false },
     // Serve HTML through SSR. Only public assets are static.

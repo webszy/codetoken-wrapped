@@ -1,9 +1,9 @@
 import { resolveAnnualLevel } from './annual-level.ts'
-import type { LetterEdition } from './letter-book'
+import type { LetterData } from './letter-data'
 
 // Public display projection of a single-device Codex snapshot.
 const totalTokens = 3_989_243_582
-export const officialDemo: LetterEdition = {
+export const officialDemo = {
   nickname: '@WalterAIBuilder',
   avatarUrl: '/report/walter-ai-builder.jpg',
   report: {
@@ -137,9 +137,9 @@ export const officialDemo: LetterEdition = {
       'These stats reflect the remaining Codex history on just one',
       'of my computers after I deleted some conversations.',
     ],
-  },
+  } satisfies LetterData,
   letters: [{
-    agent: 'codex',
+    agent: 'codex' as const,
     language: 'zh-CN',
     date: '2026-12-25',
     message: 'Walter，2026 年的这个收尾很实在：你要在本地验证 AI Coding Wrapped，再亲自看看公开示例。\n愿你在 2027 年每次分享项目时，都能从容地跑一遍本地检查，再留几分钟亲自走一遍读者会看到的示例。',
@@ -147,7 +147,7 @@ export const officialDemo: LetterEdition = {
 }
 
 // The chart and details identify peak markers by point reference.
-const { agents, models, hours, weekdays, months } = officialDemo.report
+const { agents, models, hours, weekdays, months }: LetterData = officialDemo.report
 for (const series of [agents, models, hours, weekdays, months]) {
   series.peaks = series.points.filter(point => series.peaks.some(peak => peak.label === point.label))
 }

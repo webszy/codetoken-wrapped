@@ -1,11 +1,11 @@
-import { contactSection, futureRegeneration, futureSharing, futureUnsharing, legalEmail, reportVisibility, type LegalDocument } from './shared'
+import { contactSection, reportRegeneration, reportSharing, reportUnsharing, legalEmail, reportVisibility, type LegalDocument } from './shared'
 
 export const privacyPolicy: LegalDocument = {
   title: 'Privacy Policy',
   path: '/privacy',
   description: 'Learn how CodeToken Wrapped processes your AI coding statistics locally, protects your privacy, and gives you control over your annual reports and AI-generated letters.',
   introduction: 'This policy explains what happens on your device, what CodeToken Wrapped receives, and how we handle the information you share when creating your AI coding annual report.',
-  updated: '2026-12-24',
+  updated: '2026-12-25',
   promises: [
     'Your usage statistics are calculated locally.',
     'Our collector does not upload raw conversations or source code.',
@@ -57,13 +57,13 @@ export const privacyPolicy: LegalDocument = {
       blocks: [
         'Your chosen agent may draw on context or memory it already has available to write a letter. A letter can reflect on specific projects, experiences, accomplishments, difficulties, skills and personal qualities. It can also contain the agent’s opinions and wishes for the year ahead. Our letter prompt asks the agent to work from context it already has and avoid searching your history, memory or project files for additional material.',
         'The supplied prompt lets you review both sentences, edit them, ask the agent to regenerate them or skip the letter. You can approve your statistics and the exact final text together, approve only the statistics, or review a letter separately later. Only the agent identifier, language and the two chosen sentences are sent in the letter. Please check them for trade secrets, personal details and information about other people that you lack permission to send.',
-        'A submitted letter remains private in your report. Your upload approval applies to that letter and gives us permission to store it with the report. Any future public sharing would require separate approval for each letter, including a replacement or a newly generated letter. The agent provider controls its own context, memory, cloud processing, telemetry and retention.',
+        'A submitted letter starts private in your report. Your upload approval applies to that letter and gives us permission to store it with the report. Public sharing requires separate approval for each letter, including a replacement or a newly generated letter. The agent provider controls its own context, memory, cloud processing, telemetry and retention.',
       ],
     },
     {
       id: 'how-we-use-your-information', title: 'How We Use Your Information',
       blocks: [
-        'We use your information to create and display your annual report, store and retrieve reports and letters, maintain report versions, and respond to support and privacy requests. If we offer personal sharing, we will use report content to deliver the public view you authorize. We also use information to operate the site, prevent fraud and abuse, troubleshoot technical problems, understand site usage and comply with legal obligations.',
+        'We use your information to create and display your annual report, store and retrieve reports and letters, maintain report versions, and respond to support and privacy requests. If you turn on sharing, we use report content to deliver the public view you authorize. We also use information to operate the site, prevent fraud and abuse, troubleshoot technical problems, understand site usage and comply with legal obligations.',
         'We do not sell personal data, provide personal report contents to advertisers, or use reports or letters to train AI models. Other CodeToken products are not permitted to access or reuse your personal annual report data.',
         'Where applicable law requires us to identify a legal basis, we use account and report data as needed to provide the services you request. We may rely on legitimate interests to maintain security, prevent abuse and resolve technical issues where those interests are permitted and are not overridden by your rights. We process information as required to comply with applicable law. We will ask for consent before a use that legally requires it.',
       ],
@@ -80,12 +80,14 @@ export const privacyPolicy: LegalDocument = {
       blocks: [
         reportVisibility,
         'Where your account supports separate reports for different agents, the service treats each as a distinct report with its own content and version history. When a new version for the same agent and year becomes ready, it can replace the current version while keeping earlier versions in your account.',
-        futureSharing, futureRegeneration, futureUnsharing,
+        reportSharing, reportRegeneration, reportUnsharing,
       ],
     },
     {
       id: 'cookies-and-analytics', title: 'Cookies and Analytics',
       blocks: [
+        { heading: 'Public report interactions' },
+        'When you open a public report, we use your signed-in account or a random first-party cookie (__Host-wrapped-visitor, valid for one year) to remember likes and count at most one view per UTC day. We store a separate identifier hash for each report. We periodically remove old daily records and keep totals and active likes until the report is deleted. Stopping sharing preserves these counts. Visitors can see counts and their own like status.',
         { heading: 'Essential cookies' },
         'The website and Clerk use essential cookies or equivalent session technologies for authentication, session management, security and basic site functions.',
         { heading: 'Website analytics' },

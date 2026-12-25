@@ -57,6 +57,27 @@
       "when": 1798128731771,
       "tag": "0007_home_control",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798205946131,
+      "tag": "0008_letter_visibility",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1798206955389,
+      "tag": "0009_engagement",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1798209383464,
+      "tag": "0010_business_analytics",
+      "breakpoints": true
     }
   ]
 }

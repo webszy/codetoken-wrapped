@@ -1,3 +1,5 @@
+import { referralHeaders } from '../utils/report/distribution.ts'
+import { observeTask, promptParams, track } from '../utils/analytics/events.ts'
 import { onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
 import { createTaskPrompt, reportYear, type PromptTicket } from '../constants/prompt.ts'
 import { isProduct, type Product } from '../../shared/wrapped/products.ts'
@@ -27,7 +29,7 @@ async function request(agent: Product, signal: AbortSignal, id?: string, change?
   const response = await fetch(path, {
     method: body ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
     signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
-    headers: body ? { 'Content-Type': 'application/json' } : {},
+    headers: body ? { 'Content-Type': 'application/json', ...(!id && referralHeaders()) } : {},
     body: body && JSON.stringify(body),
   }).catch(() => { throw new TemporaryError('Could not reach the task service. Check your connection and try again.') })
   if (response.status === 401) throw new TaskError('Your session ended. Refresh the page and sign in again.')
@@ -143,6 +145,11 @@ export function usePromptTask(agent: Ref<Product | undefined>, owner: Ref<string
       if (action === 'create' && !target) throw new Error('NO_REPORT')
       let task = await request(source, signal, id, change, known.value?.version, target)
       signal.throwIfAborted()
+      if (!id && task.reused === false) {
+        track(target ? 'report_regenerate' : 'report_create', {
+          ...promptParams(source, workflow), report_type: 'private', result: 'success',
+        })
+      }
       target = task.reportId
       if (change === 'cancel') {
         if (task.status !== 'expired') throw new Error('CANCEL_UNCONFIRMED')
@@ -155,6 +162,7 @@ export function usePromptTask(agent: Ref<Product | undefined>, owner: Ref<string
         task = await request(source, signal, task.taskId, undefined, undefined, target)
         signal.throwIfAborted()
       }
+      observeTask(task.taskId, task.status, source, 'homepage')
       const same = known.value?.id === task.taskId && known.value.version === task.tokenVersion
       known.value = { id: task.taskId, version: task.tokenVersion }
       decision.value = undefined

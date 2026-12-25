@@ -123,7 +123,7 @@ export async function guardedMigration(read, apply, frozen, log = console.log) {
   log(JSON.stringify({ applied: pending.length }))
 }
 
-function runWrangler(pending, localPath) {
+function runWrangler(pending, localPath, env = process.env) {
   const dir = mkdtempSync(join(tmpdir(), 'wrapped-migrate-'))
   try {
     for (const { name, sql } of pending) writeFileSync(join(dir, name), sql)
@@ -131,20 +131,25 @@ function runWrangler(pending, localPath) {
     writeFileSync(file, JSON.stringify({ name: config.name, ...(!localPath && { account_id: process.env.CLOUDFLARE_ACCOUNT_ID }), compatibility_date: config.compatibility_date,
       d1_databases: [{ ...binding, migrations_dir: '.' }] }))
     const run = spawnSync(process.execPath, ['node_modules/wrangler/bin/wrangler.js', 'd1', 'migrations', 'apply',
-      'WRAPPED_DB', '--config', file, ...(localPath ? ['--local', '--persist-to', localPath] : ['--remote'])], { stdio: localPath ? 'inherit' : 'ignore', env: { ...process.env, CI: 'true' } })
+      'WRAPPED_DB', '--config', file, ...(localPath ? ['--local', '--persist-to', localPath] : ['--remote'])], { stdio: localPath ? 'inherit' : 'ignore', env: { ...env, CI: 'true' } })
     if (run.status !== 0) throw new Error()
   }
   finally { rmSync(dir, { recursive: true, force: true }) }
+}
+
+export function initLocal(parent = tmpdir(), env = process.env) {
+  const localPath = mkdtempSync(join(parent, 'wrapped-local-'))
+  const steps = names.map(name => ({ name, sql: readFileSync(new URL('./drizzle/' + name, import.meta.url), 'utf8') }))
+  steps[4].sql = indexedBackfill(steps[4].sql)
+  runWrangler(steps, localPath, env)
+  return localPath
 }
 
 async function main([mode, option, file, ...extra]) {
   const readOnly = ['--check', '--readiness', '--rollback-check'].includes(mode)
   if (extra.length || (!readOnly && (option || file))) throw new Error()
   if (mode === '--init-local' && !file) {
-    const localPath = mkdtempSync(join(tmpdir(), 'wrapped-local-'))
-    const steps = names.map(name => ({ name, sql: readFileSync(new URL('./drizzle/' + name, import.meta.url), 'utf8') }))
-    steps[4].sql = indexedBackfill(steps[4].sql)
-    runWrangler(steps, localPath)
+    const localPath = initLocal()
     console.log(localPath)
     return
   }

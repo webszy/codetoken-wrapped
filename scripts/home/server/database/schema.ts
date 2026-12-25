@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { check, foreignKey, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { check, foreignKey, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 import { products } from '../../letters/scope.ts'
 import type { RainAgent } from '../../../../app/constants/rain-content'
 
@@ -30,6 +30,7 @@ export const reports = sqliteTable('reports', {
   shareId: text('share_id').notNull(),
   ...timestamps(),
 }, t => [
+  index('reports_public').on(t.isPublic, t.deleting),
   index('reports_delete_due').on(t.deleteDue, t.id).where(sql`${t.deleting}=1`),
   uniqueIndex('reports_owner_year_agent').on(t.clerkUserId, t.year, t.agent),
   check('reports_agent', sql`${t.agent} in ('codex','claude','antigravity','grok','legacy')`),
@@ -60,6 +61,8 @@ export const tasks = sqliteTable('report_tasks', {
   }),
   uniqueIndex('tasks_active_report_agent').on(t.reportId, t.agent)
     .where(sql`${t.status} in ('awaiting_upload', 'queued', 'processing')`),
+  index('tasks_created').on(t.createdAt),
+  index('tasks_outcome').on(t.status, t.updatedAt, t.reportId),
   index('tasks_report_created').on(t.reportId, t.createdAt),
   index('tasks_reconcile').on(t.updatedAt)
     .where(sql`${t.status} in ('queued','processing') and ${t.recoveryMessageId} is null`),
@@ -94,6 +97,7 @@ export const submissions = sqliteTable('report_submissions', {
 }, t => [
   uniqueIndex('submissions_local_version').on(t.reportId, t.reportVersion),
   check('submission_report_version', sql`${t.reportVersion}>0`),
+  index('submissions_received').on(t.submittedAt, t.taskId),
   index('submissions_report_version').on(t.reportId, t.version).where(sql`${t.reportJson} is not null`),
   check('submission_hashes', sql`length(${t.digest}) = 64 and length(${t.receiptHash}) = 64`),
   check('submission_bytes', sql`${t.reportJson} is null or length(cast(${t.reportJson} as blob)) <= 110000`),
@@ -142,6 +146,7 @@ export const letters = sqliteTable('report_letters', {
   id: text('id').primaryKey(),
   taskId: text('task_id').notNull(),
   ...letterScope(),
+  isPublic: integer('is_public', { mode: 'boolean' }).notNull().default(false),
   retrospective: text('retrospective').notNull(),
   outlook: text('outlook').notNull(),
   language: text('language').notNull(),
@@ -178,3 +183,61 @@ export const homeControl = sqliteTable('home_control', {
   check('control_due', sql`typeof(${t.due})='integer' and ${t.due} between 0 and 9007199254740991`),
   check('control_blocked', sql`${t.writesBlocked} in (0,1)`),
 ])
+
+// The immutable share ID (or the independent official slug) spans all versions.
+export const engagement = sqliteTable('report_engagement', {
+  shareChangedAt: integer('share_changed_at'),
+  target: text('target').primaryKey(),
+  views: integer('views').notNull().default(0),
+  likes: integer('likes').notNull().default(0),
+}, t => [
+  index('sharing_changes').on(t.shareChangedAt).where(sql`${t.shareChangedAt} is not null`),
+  check('engagement_counts', sql`${t.views}>=0 AND ${t.likes}>=0`),
+])
+
+const visitorKey = () => ({
+  target: text('target').notNull().references(() => engagement.target, { onDelete: 'cascade' }),
+  visitor: text('visitor').notNull(),
+})
+
+export const views = sqliteTable('report_views', {
+  ...visitorKey(),
+  channel: text('channel'),
+  recordedAt: integer('recorded_at'),
+  day: integer('day').notNull(),
+}, t => [
+  primaryKey({ columns: [t.target, t.visitor, t.day] }),
+  index('view_expiry').on(t.day),
+])
+
+export const likes = sqliteTable('report_likes', visitorKey(), t => [
+  primaryKey({ columns: [t.target, t.visitor] }),
+])
+
+// A missing historical channel is distinct from a measured direct visit.
+export const distributionDaily = sqliteTable('distribution_daily', {
+  target: text('target').notNull().references(() => engagement.target, { onDelete: 'cascade' }),
+  day: integer('day').notNull(),
+  channel: text('channel').notNull(),
+  views: integer('views').notNull().default(0),
+  added: integer('added').notNull().default(0),
+  removed: integer('removed').notNull().default(0),
+}, t => [
+  primaryKey({ columns: [t.target, t.day, t.channel] }),
+  index('distribution_days').on(t.day),
+])
+
+export const referrals = sqliteTable('report_referrals', {
+  taskId: text('task_id').primaryKey().references(() => tasks.id, { onDelete: 'cascade' }),
+  target: text('target').notNull().references(() => engagement.target, { onDelete: 'cascade' }),
+}, t => [index('referrals_target').on(t.target)])
+
+export const deletedDaily = sqliteTable('deleted_daily', {
+  day: integer('day').primaryKey(),
+  deleted: integer('deleted').notNull(),
+})
+
+export const analyticsCoverage = sqliteTable('analytics_coverage', {
+  id: integer('id').primaryKey(),
+  startedAt: integer('started_at').notNull(),
+})

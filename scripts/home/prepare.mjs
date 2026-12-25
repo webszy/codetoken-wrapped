@@ -6,6 +6,7 @@ import { schemaDigest, specDigest } from '../../app/constants/collection-integri
 import { featuredReportUrl } from '../../app/constants/featured-report.ts'
 import { collectorDigest, collectorVersion, skillDigest, skillVersion } from '../../app/constants/collector-integrity.ts'
 import { skillPath } from '../../app/constants/prompt.ts'
+import { cjkFont, levelSeals, stationery } from './server/services/certificate-assets.ts'
 import { findPromptChunk } from '../skill-assets.mjs'
 
 const source = new URL('./.output/public/', import.meta.url)
@@ -38,7 +39,8 @@ const files = [
   ...collectionFiles, 'codetoken-logo.svg', 'wrapped-og.png', 'robots.txt', 'sitemap.xml',
   'login/envelope.webp', 'login/mont-regular.woff', 'login/mont-bold.woff', 'login/google.svg', 'login/github.svg',
   'report/envelope.webp', 'report/hand.webp', 'report/walter-ai-builder.jpg', 'report/font-licenses.txt',
-  'report/noto-serif.woff2', 'report/cormorant.woff2', 'report/cormorant-italic.woff2',
+  stationery, ...Object.values(levelSeals).map(seal => seal.asset),
+  cjkFont, 'report/noto-serif.woff2', 'report/cormorant.woff2', 'report/cormorant-italic.woff2',
 ]
 // Only the active creator logos and the actual font subsets are public.
 for (const project of creatorProjects.filter(item => item.enabled && item.logo !== '/codetoken-logo.svg')) {
@@ -81,7 +83,7 @@ for (const path of files) {
     throw new Error('Unexpected private or development content in ' + path)
   }
   if (path.endsWith('.js') && contents.includes('mountSignIn')) signInIncluded = true
-  if (path.endsWith('.js') && contents.includes('My Link')) accountIncluded = true
+  if (path.endsWith('.js') && contents.includes('My 2026 Wrapped')) accountIncluded = true
   if (path.endsWith('.js') && contents.includes('mountUserButton')) userButtonIncluded = true
 }
 assert.ok(signInIncluded && accountIncluded && userButtonIncluded, 'Production build missing Clerk account controls')

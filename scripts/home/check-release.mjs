@@ -7,7 +7,7 @@ import { cp, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from '
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { guardedDeployment } from './release-gate.mjs'
-import { remoteReader, verifyTarget } from './migrate.mjs'
+import { initLocal, remoteReader, verifyTarget } from './migrate.mjs'
 import { promisify } from 'node:util'
 
 const run = promisify(execFile)
@@ -45,7 +45,8 @@ async function fingerprint() {
     manifest.push(hash(await readFile(path)) + '  ' + path.slice(directory.length + 1))
   }
   return JSON.stringify({
-    worker: hash(await readFile(join(temp, 'code/worker.mjs'))),
+    worker: await Promise.all((await readdir(join(temp, 'code'))).sort().map(async name =>
+      [name, hash(await readFile(join(temp, 'code', name)))])),
     assets: hash(manifest.sort().join('\n')), config: hash(await readFile(packaged)),
   })
 }
@@ -66,6 +67,9 @@ async function verifyBuild() {
   // temporary environment, source maps and public assets outside that root.
   await mkdir(join(temp, 'code'))
   await copyFile(join(out, 'worker.js'), join(temp, 'code/worker.mjs'))
+  const modules = (await readdir(out)).filter(name => name.endsWith('.wasm'))
+  if (modules.length !== 1) throw new Error('Expected the OG renderer module')
+  for (const name of modules) await copyFile(join(out, name), join(temp, 'code', name))
   await cp('dist/home', join(temp, 'assets'), { recursive: true })
   await writeFile(packaged, JSON.stringify({
     // Restore the canonical schedule separately after smoke and ordered queue recovery.
@@ -86,10 +90,12 @@ async function smoke() {
     'NUXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_live_' + Buffer.from('clerk.example.test$').toString('base64url'),
     'NUXT_CLERK_SECRET_KEY=sk_live_synthetic_local_only',
   ].join('\n'), { mode: 0o600 })
+  // A valid but unknown share ID now takes the real public D1 read path.
+  const localState = initLocal(temp, localEnv)
   worker = spawn(process.execPath, [
     cli, 'dev', '--no-bundle', '--config', packaged,
     '--local', '--local-upstream', host, '--env-file', envFile, '--ip', '127.0.0.1',
-    '--port', '8796', '--inspector-port', '9896', '--persist-to', join(temp, 'state'),
+    '--port', '8796', '--inspector-port', '9896', '--persist-to', localState,
   ], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...localEnv, WRANGLER_SEND_METRICS: 'false' } })
   await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Local Wrangler startup timed out')), 45000)

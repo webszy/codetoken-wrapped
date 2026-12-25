@@ -53,8 +53,8 @@ test('remote CLI executes every production preflight query through a query-only 
   assert.deepEqual(JSON.parse(result.stdout), { reports: 8, versions: 12, letters: 4, errors: {} })
   const previous = new DatabaseSync(file)
   await guardedMigration(connect(previous), (pending: typeof migrations) => {
-    assert.deepEqual(pending.map(step => step.name), ['0007_home_control.sql'])
-    upgrade(previous, 7, 8)
+    assert.deepEqual(pending.map(step => step.name), ['0007_home_control.sql', '0008_letter_visibility.sql', '0009_engagement.sql', '0010_business_analytics.sql'])
+    upgrade(previous, 7, migrations.length)
   }, true, () => {})
   previous.close()
   const current = run()
@@ -129,7 +129,7 @@ test('the release gate checks the deployed schema, identity, journal and data be
   upgrade(db, 6, 7)
   await assert.rejects(readiness(connect(db), () => {}), /MIGRATION_REQUIRED/)
   await assert.rejects(release(), /MIGRATION_REQUIRED/)
-  upgrade(db, 7, 8)
+  upgrade(db, 7, migrations.length)
   for (const failure of ['wrongAccount', 'wrongDB', 'wrongWorker', 'offline', 'build']) await assert.rejects(release(failure))
   for (const damage of [
     'DROP TRIGGER fence_reports_insert',
@@ -156,7 +156,7 @@ test('latest attempts follow intent order and ownership through rollout and page
   const old = new DatabaseSync(':memory:')
   old.exec('CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY,name TEXT UNIQUE)')
   t.after(() => old.close())
-  for (let i = 0; i <= 7; i++) {
+  for (let i = 0; i < migrations.length; i++) {
     upgrade(old, i, i + 1)
     assert.deepEqual((await preflight(connect(old))).errors, {})
   }
@@ -202,7 +202,7 @@ test('latest attempts follow intent order and ownership through rollout and page
   await ok()
   upgrade(db, 6, 7)
   await assert.rejects(readiness(connect(db), () => {}), /MIGRATION_REQUIRED/)
-  upgrade(db, 7, 8)
+  upgrade(db, 7, migrations.length)
   await readiness(read, () => {})
 })
 
@@ -210,7 +210,7 @@ test('read-only rollback CLI requires a verified active fence even with a freeze
   const dir = mkdtempSync(join(tmpdir(), 'wrapped-rollback-'))
   const file = join(dir, 'sample.db')
   const seed = await history(8, 'varied')
-  upgrade(seed, 4, 8)
+  upgrade(seed, 4, migrations.length)
   seed.prepare('VACUUM INTO ?').run(file)
   seed.close()
   const db = new DatabaseSync(file)
@@ -254,7 +254,7 @@ test('maintenance publish requires the actual D1 fence and leaves it set through
   await assert.rejects(release(), /MIGRATION_REQUIRED/)
   upgrade(db, 6, 7)
   await assert.rejects(release(), /MIGRATION_REQUIRED/)
-  upgrade(db, 7, 8)
+  upgrade(db, 7, migrations.length)
   await assert.rejects(release(), /WRITE_FENCE_REQUIRED/)
   await changeFence('lock', read, quiet, write, quiet)
   await assert.rejects(release(false), /Maintenance window required/)

@@ -1,31 +1,30 @@
+import { managementParams, track } from '../utils/analytics/events.ts'
 import { onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
+import { isShareId, shareLink } from '../../shared/wrapped/sharing.ts'
+import type { Product } from '../../shared/wrapped/products.ts'
+import type { Overview } from './useReportAccess.ts'
 
-interface ReportLink {
-  path: string
+interface Letter {
+  id: string
+  agent: Product
+  language: string
+  retrospective: string
+  outlook: string
+  digest: string
   isPublic: boolean
-  views: number
-  likes: number
 }
 
 type Notify = (title: string, error?: boolean) => void
 
-// Proposed owner contract in docs/home-report-link.md. Never fall back to the demo.
-async function requestLink(isPublic?: boolean): Promise<ReportLink | null> {
-  const options = { cache: 'no-store', retry: 0, timeout: 10000 } as const
-  const result = await $fetch<{ success: boolean, data: ReportLink | null }>(
-    isPublic === undefined ? '/api/reports/me' : '/api/reports/me/sharing',
-    isPublic === undefined ? options : { ...options, method: 'POST', body: { isPublic } },
-  )
-  if (result?.success !== true) throw new Error('Report unavailable')
-  const link = result.data
-  if (link === null && isPublic === undefined) return null
-  if (!link || typeof link.path !== 'string' || !/^\/r\/[\w-]+$/.test(link.path)
-    || typeof link.isPublic !== 'boolean' || (isPublic !== undefined && link.isPublic !== isPublic)
-    || !Number.isSafeInteger(link.views) || link.views < 0
-    || !Number.isSafeInteger(link.likes) || link.likes < 0) {
-    throw new Error('Invalid report link response')
+export function useSharingNotice(): Notify {
+  const toast = useToast()
+  return (title, error) => {
+    toast.add({
+      title, duration: error ? 4500 : 2000, close: false, progress: false,
+      color: error ? 'error' : 'secondary', icon: error ? 'i-lucide-circle-alert' : 'i-lucide-check',
+      class: 'dark bg-neutral-950/90 ring-secondary-200/20 backdrop-blur-xl rounded-2xl shadow-sm',
+    })
   }
-  return link
 }
 
 // WebKit requires clipboard.write during the click, even when publication is asynchronous.
@@ -42,85 +41,111 @@ async function copyAfterPublish(published: Promise<string>) {
   }
 }
 
-export function useReportLink(owner: Ref<string | undefined>, notify: Notify) {
-  const report = shallowRef<ReportLink | null>(null)
-  const open = ref(false)
-  const status = ref<'loading' | 'ready' | 'error'>('loading')
-  const pending = ref<'share' | 'stop'>()
-  // Invalidate outstanding reads on reopen, account switch or unmount.
-  let revision = 0
+export function useReportLink(reports: Ref<Overview[]>, notify: Notify) {
+  const review = shallowRef<{ reportId: string, status: 'loading' | 'ready' | 'empty', letters: Letter[] }>()
+  const pending = ref(false)
+  let active: AbortController | undefined
 
-  async function refresh() {
-    if (!owner.value || pending.value) return
-    const current = ++revision
-    status.value = 'loading'
-    try {
-      const result = await requestLink()
-      if (current !== revision) return
-      report.value = result
-      status.value = 'ready'
-      if (!result) open.value = false
-    }
-    catch {
-      if (current !== revision) return
-      status.value = 'error'
-      if (!report.value) notify('Could not load your report link', true)
-    }
+  function clear() {
+    active?.abort()
+    active = undefined
+    pending.value = false
+    review.value = undefined
   }
 
-  watch(owner, () => {
-    revision++
-    report.value = null
-    open.value = false
-    pending.value = undefined
-    void refresh()
-  }, { immediate: true, flush: 'sync' })
+  // The overview is replaced when the dialog closes, refreshes or changes owner.
+  watch(reports, clear, { flush: 'sync' })
+  onScopeDispose(clear)
 
-  watch(open, (expanded) => {
-    if (expanded) void refresh()
-  }, { flush: 'sync' })
-
-  onScopeDispose(() => { revision++ })
-
-  async function changeSharing(share: boolean) {
-    const link = report.value
-    if (!link || pending.value || status.value !== 'ready' || (!share && !link.isPublic)) return
-    pending.value = share ? 'share' : 'stop'
-    const current = revision
-
-    const update = async () => {
-      const result = await requestLink(share)
-      if (!result || result.path !== link.path || current !== revision) throw new Error('Report changed')
-      report.value = result
-      return new URL(result.path, location.origin).href
-    }
-
+  async function run(report: Overview, operation: (signal: AbortSignal) => Promise<void>) {
+    if (pending.value || !reports.value.includes(report) || !report.current || report.deleting || report.agent === 'legacy') return
+    const controller = new AbortController()
+    active = controller
+    pending.value = true
     try {
-      if (!share) {
-        await update()
-      }
-      else if (link.isPublic) {
-        await navigator.clipboard.writeText(new URL(link.path, location.origin).href)
-      }
-      else {
-        const published = update()
-        // Wait for the server even if clipboard permission is denied immediately.
-        const [server, clipboard] = await Promise.allSettled([published, copyAfterPublish(published)])
-        if (server.status === 'rejected' || clipboard.status === 'rejected') throw new Error('Share failed')
-      }
-      if (current !== revision) return
-      open.value = false
-      notify(share ? 'Link copied' : 'Sharing stopped')
+      await operation(controller.signal)
     }
     catch {
-      if (current !== revision) return
-      if (share && report.value?.isPublic) notify('Report is public. Could not copy link.', true)
-      else notify(share ? 'Could not share report' : 'Could not stop sharing', true)
+      if (!controller.signal.aborted) {
+        review.value = undefined
+        notify('Could not verify sharing. Refresh your reports and try again.', true)
+      }
     }
     finally {
-      if (current === revision) pending.value = undefined
+      if (active === controller) {
+        active = undefined
+        pending.value = false
+      }
     }
   }
 
-  return { report, open, status, pending, refresh, changeSharing }
+  async function request(report: Overview, signal: AbortSignal, body?: unknown) {
+    const response = await fetch('/api/reports/' + report.reportId + '/sharing', {
+      credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
+      ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
+    })
+    const result = await response.json()
+    signal.throwIfAborted()
+    if (!response.ok || !result?.success || !result.data) throw new Error()
+    return result.data
+  }
+
+  function changeSharing(report: Overview, share: boolean) {
+    return run(report, async (signal) => {
+      const url = shareLink(report.shareId).shareUrl
+      if (!isShareId(report.shareId) || url !== report.shareUrl) throw new Error()
+      const update = async () => {
+        const data = await request(report, signal, { isPublic: share, version: report.current!.version })
+        if (data.shareId !== report.shareId || data.shareUrl !== url || data.isPublic !== share) throw new Error()
+        if (report.isPublic !== share) track(share ? 'share_enabled' : 'share_disabled', managementParams(report.agent))
+        return url
+      }
+      let copied = false
+      if (share) {
+        const published = report.isPublic ? Promise.resolve(url) : update()
+        const [server, clipboard] = await Promise.allSettled([published, copyAfterPublish(published)])
+        if (server.status !== 'fulfilled') throw new Error()
+        copied = clipboard.status === 'fulfilled'
+      }
+      else await update()
+      signal.throwIfAborted()
+      reports.value = reports.value.map(r => r === report ? { ...r, isPublic: share } : r)
+      if (!share) notify('Sharing stopped.')
+      else if (copied) {
+        track('share_link_copied', managementParams(report.agent))
+        notify('Link copied!')
+      }
+      else notify('Report is public. Select the link to copy it manually.', true)
+    })
+  }
+
+  function reviewLetters(report: Overview) {
+    return run(report, async (signal) => {
+      if (review.value?.reportId === report.reportId) {
+        review.value = undefined
+        return
+      }
+      review.value = { reportId: report.reportId, status: 'loading', letters: [] }
+      const data = await request(report, signal)
+      if (data.version !== report.current!.version || !Array.isArray(data.letters)
+        || data.letters.some((l: Letter) => l.agent !== report.agent || typeof l.isPublic !== 'boolean')) throw new Error()
+      review.value = { reportId: report.reportId, status: data.letters.length ? 'ready' : 'empty', letters: data.letters }
+    })
+  }
+
+  function changeLetter(report: Overview, item: Letter) {
+    return run(report, async (signal) => {
+      const current = review.value
+      if (!current || current.reportId !== report.reportId || !current.letters.includes(item)) return
+      const letter = { id: item.id, version: report.current!.version, digest: item.digest, isPublic: !item.isPublic }
+      const data = await request(report, signal, { letter })
+      if (data.letter?.id !== letter.id || data.letter.version !== letter.version || data.letter.isPublic !== letter.isPublic) throw new Error()
+      review.value = { ...current, letters: current.letters.map(l => l === item ? { ...l, isPublic: letter.isPublic } : l) }
+      track(letter.isPublic ? 'letter_publish' : 'letter_unpublish', managementParams(item.agent))
+      notify(letter.isPublic ? 'Letter published' : 'Letter made private')
+    })
+  }
+
+  return { pending, review, changeSharing, reviewLetters, changeLetter }
 }

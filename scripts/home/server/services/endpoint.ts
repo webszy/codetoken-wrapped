@@ -1,3 +1,4 @@
+import { attributeTask } from './referral.ts'
 import { ownerRequest } from '../../owner-request.ts'
 import { readJson } from '../../request.ts'
 import { deleteReport } from '../../report-deletion.ts'
@@ -6,6 +7,7 @@ import { z } from 'zod'
 import { collection, createLetterTask, renewLetterTask } from '../../letters/owner.ts'
 import { products } from '../../letters/scope.ts'
 import { reportHistory, reportOverviews } from './report-access.ts'
+import { changeSharing, reviewLetters, sharingBody } from './sharing.ts'
 import { getReportBody } from './report-body.ts'
 import { cancelTask, createTask, getTask, reissueToken, ReportConflict } from './report-tasks.ts'
 
@@ -22,10 +24,10 @@ function positiveId(value: string) {
   return /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value))
 }
 
-type Action = 'deleteReport' | 'overview' | 'history' | 'report' | 'create' | 'status' | 'reissue' | 'letters' | 'createLetter' | 'renewLetter' | 'replaceLetter' | 'cancel'
+type Action = 'sharing' | 'reviewLetters' | 'deleteReport' | 'overview' | 'history' | 'report' | 'create' | 'status' | 'reissue' | 'letters' | 'createLetter' | 'renewLetter' | 'replaceLetter' | 'cancel'
 
 export function taskEndpoint(action: Action) {
-  const readOnly = ['overview', 'history', 'report', 'status', 'letters'].includes(action)
+  const readOnly = ['overview', 'history', 'report', 'status', 'letters', 'reviewLetters'].includes(action)
   return defineEventHandler(async (event) => {
     setResponseHeader(event, 'Cache-Control', 'private, no-store')
     setResponseHeader(event, 'Referrer-Policy', 'no-referrer')
@@ -71,6 +73,16 @@ export function taskEndpoint(action: Action) {
           ? failure(413, 'REQUEST_TOO_LARGE') : failure(400, 'INVALID_REQUEST')
         body = parsed.input
         if (body && typeof body === 'object' && Object.hasOwn(body, '__proto__')) return failure(400, 'INVALID_REQUEST')
+      }
+      if (action === 'reviewLetters') {
+        const data = await reviewLetters(binding, auth.userId, id)
+        return data ? { success: true, data } : failure(404, 'NOT_FOUND')
+      }
+      if (action === 'sharing') {
+        const input = sharingBody.safeParse(body)
+        if (!input.success) return failure(400, 'INVALID_REQUEST')
+        const data = await changeSharing(binding, auth.userId, id, input.data)
+        return data ? { success: true, data } : failure(404, 'NOT_FOUND')
       }
       if (action === 'deleteReport') {
         if (!z.strictObject({ confirm: z.literal(true) }).safeParse(body).success) return failure(400, 'INVALID_REQUEST')
@@ -139,6 +151,16 @@ export function taskEndpoint(action: Action) {
         const target = parsed.data.operation === 'regenerate' ? parsed.data.reportId : undefined
         const data = await createTask(db, auth.userId, parsed.data.agent, new Date(), target)
         setResponseStatus(event, data.reused ? 200 : 201)
+        if (!data.reused) {
+          try {
+            const source = getRequestHeader(event, 'x-wrapped-referral')
+            if (source) {
+              const job = attributeTask(binding, source, data.taskId, auth.userId, getCookie(event, '__Host-wrapped-visitor'))
+              event.waitUntil(job.catch(() => { console.warn('referral_unavailable') }))
+            }
+          }
+          catch { /* Optional attribution cannot change task creation. */ }
+        }
         return { success: true, data }
       }
       if (action === 'status') {

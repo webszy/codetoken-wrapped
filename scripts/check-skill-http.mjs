@@ -76,7 +76,8 @@ if (home) {
   console.log('Verified private cache policy, anonymous report and letter denial and task controls')
   if (!html.includes(`href="${featuredReportUrl}"`)) throw new Error('Missing homepage report link')
   const report = await (await get(featuredReportUrl)).text()
-  if (!report.includes(origin + featuredReportUrl) || !report.includes('/report/envelope.webp')) {
+  // A local Worker serves the same public canonical link as the production build.
+  if (!report.includes(`rel="canonical" href="${production}${featuredReportUrl}"`) || !report.includes('/report/envelope.webp')) {
     throw new Error('Invalid public demo')
   }
   if (![origin + skillPath, skillDigest, collectorDigest].every(value => html.includes(value))) {

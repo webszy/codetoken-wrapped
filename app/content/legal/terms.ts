@@ -1,11 +1,11 @@
-import { contactSection, futureRegeneration, futureSharing, futureUnsharing, legalEmail, privacyLink, reportVisibility, type LegalDocument } from './shared'
+import { contactSection, reportRegeneration, reportSharing, reportUnsharing, legalEmail, privacyLink, reportVisibility, type LegalDocument } from './shared'
 
 export const termsOfService: LegalDocument = {
   title: 'Terms of Service',
   path: '/terms',
   description: 'Read the Terms of Service governing your use of CodeToken Wrapped, including AI coding reports, personalized letters, data processing, and public sharing.',
   introduction: 'These Terms of Service govern your access to and use of CodeToken Wrapped, including how you create, save and use your AI coding annual reports.',
-  updated: '2026-12-24',
+  updated: '2026-12-25',
   sections: [
     {
       id: 'introduction', title: 'Introduction',
@@ -64,7 +64,7 @@ export const termsOfService: LegalDocument = {
     },
     {
       id: 'public-sharing', title: 'Public Sharing',
-      blocks: [reportVisibility, futureSharing, futureRegeneration, futureUnsharing],
+      blocks: [reportVisibility, reportSharing, reportRegeneration, reportUnsharing],
     },
     {
       id: 'acceptable-use', title: 'Acceptable Use',

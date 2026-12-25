@@ -1,3 +1,4 @@
+import { observeTask } from '../utils/analytics/events.ts'
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
 import { isPolling, joinEnvelopePoll, openChannel } from '../utils/envelope-poll.ts'
 import { reportYear } from '../constants/prompt.ts'
@@ -130,6 +131,7 @@ export function useEnvelopeTask(
     const controller = new AbortController()
     active = controller
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12000)])
+    let agent: unknown
     let next: State = 'retry'
     let delay = pollDelay(++attempts)
     let notBefore = 0
@@ -147,6 +149,7 @@ export function useEnvelopeTask(
       else if (response.status === 200) {
         if (result?.success === true) {
           next = envelopeState(result.data, id)
+          agent = result.data?.agent
           if (validId(result.data?.reportId)) observedReportId = result.data.reportId
           const prior = confirmed.value
           // An explicit saved view or a previously opened book may stay on a
@@ -188,6 +191,7 @@ export function useEnvelopeTask(
     }
     retryAt = notBefore
     state.value = next
+    if (requestedVersion === undefined) observeTask(id, next, agent, 'envelope')
     if (!isPolling(next)) {
       poll?.send('recheck')
       leavePoll()

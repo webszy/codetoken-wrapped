@@ -1,4 +1,6 @@
+import { observeTask } from '../utils/analytics/events.ts'
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
+import { isShareId, shareLink } from '../../shared/wrapped/sharing.ts'
 import { isTaskId, letterProducts } from '../constants/letter-prompt.ts'
 import { isProduct, type Product } from '../../shared/wrapped/products.ts'
 import { reportYear } from '../constants/prompt.ts'
@@ -23,6 +25,11 @@ export interface Attempt {
   credentialExpired?: boolean
 }
 export interface Overview {
+  views: number
+  likes: number
+  shareId: string
+  shareUrl: string
+  isPublic: boolean
   agent: Product | 'legacy'
   deleting: boolean
   activeDays: number | null
@@ -144,6 +151,8 @@ export function useReportAccess(owner: Ref<string | null | undefined>, open: Ref
         const list: Overview[] = result.data
         if (!Array.isArray(list) || list.length > 5 || new Set(list.map(r => r.agent)).size !== list.length
           || list.some(r => !isTaskId(r.reportId) || r.year !== reportYear || (!isProduct(r.agent) && r.agent !== 'legacy')
+            || (r.agent !== 'legacy' && (!isShareId(r.shareId) || r.shareUrl !== shareLink(r.shareId).shareUrl
+              || ![r.views, r.likes].every(n => Number.isSafeInteger(n) && n >= 0) || typeof r.isPublic !== 'boolean'))
             || typeof r.deleting !== 'boolean' || (r.current !== null && !validSaved(r.current))
             || !Array.isArray(r.tasks) || r.tasks.length > (r.agent === 'legacy' ? 5 : 1)
             || new Set(r.tasks.map(t => t.taskId)).size !== r.tasks.length
@@ -152,6 +161,11 @@ export function useReportAccess(owner: Ref<string | null | undefined>, open: Ref
               && (t.credentialExpired === undefined || typeof t.credentialExpired === 'boolean')
               && rainAgents.includes(t.agent) && Object.hasOwn(taskLabels, t.status)))) throw new Error()
         reports.value = list
+        for (const report of list) {
+          if (report.deleting) continue
+          if (report.current) observeTask(report.current.taskId, 'ready', report.agent, 'management')
+          for (const task of report.tasks) observeTask(task.taskId, task.status, task.agent, 'management')
+        }
         history.value = undefined
       }
       state.value = 'ready'

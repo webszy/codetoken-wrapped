@@ -24,6 +24,30 @@ Full Workflow 和 Upload Only 由所选 Agent 用已有上下文起草两句寄�
 
 每份寄语 Prompt 带独立的 30 分钟凭证。Agent 只使用已有上下文，完整展示回顾 2026 和展望 2027 的两句话。可修改、重写或跳过。批准后只发送产品、语言和两句原文，公开分享需另行授权。寄语不影响报告可用性。重签会停用旧凭证，替换还会撤销待处理的原投递。详见 [07.3 验收记录](docs/stage-07.3-unified-skill-and-agent-letters-report.md)。
 
+## 年度报告 OG 证书
+
+公开报告与 WalterAIBuilder Demo 共用 [复古证书模板](scripts/home/server/services/preview-svg.ts)。[基准图](docs/previews/certificate/level-03.png)和[六级对照](docs/previews/certificate/levels.png)均由服务端同一渲染器输出。查看 [600 × 315](docs/previews/certificate/sample-600.png) 与 [360 × 189](docs/previews/certificate/sample-360.png) 可检查信息流可读性。
+
+```sh
+pnpm preview:og
+node --test scripts/wrapped-og.test.ts scripts/wrapped-sharing.test.ts scripts/wrapped-official-demo.test.ts
+```
+
+[预览脚本](scripts/preview-og.mjs)默认写入 `docs/previews/certificate/`，也可运行 `node scripts/preview-og.mjs /tmp/wrapped-og`。样本包含短名、中文、长名、百万级 Sessions、[12.68T](docs/previews/certificate/trillions.png)及[全零数据](docs/previews/certificate/zero.png)。修改脚本中的 `samples` 可试排其他数据。Sharp 只负责本地缩略图和对照图。
+
+| 等级预览 | 独立火漆 |
+| --- | --- |
+| [Lv.1 Zen Coder](docs/previews/certificate/level-01.png) | 栗棕色终端提示符 |
+| [Lv.2 AI Explorer](docs/previews/certificate/level-02.png) | 墨绿色花括号 |
+| [Lv.3 AI Geek](docs/previews/certificate/level-03.png) | 酒红色代码符号 |
+| [Lv.4 Token Wizard](docs/previews/certificate/level-04.png) | 皇家蓝芯片 |
+| [Lv.5 Token Devourer](docs/previews/certificate/level-05.png) | 深紫色神经网络 |
+| [Lv.6 Token Black Hole](docs/previews/certificate/level-06.png) | 黑金皇冠与代码 |
+
+Lv.1 和 Lv.5 火漆使用用户提供的透明 PNG，底纸和其余四枚火漆依据设计稿用 ImageGen 生成。素材保存在 [certificate](public/report/certificate/) 中。底纸没有文字和印章。每次按[映射](scripts/home/server/services/certificate-assets.ts)选取一枚透明印章，与实际测量的动态文字合成。主数字使用基于 Libre Bodoni SemiBold 的 Certificate Display 子集，单独调整了 1、3、9、B。正文使用 EB Garamond，名称使用 Cormorant Garamond Italic，常用中文回退到 Noto Serif SC。可查看[字体授权](public/report/font-licenses.txt)。
+
+`GET /api/reports/public/{shareId}/og.png?v={revision}` 只接受当前公开快照。普通报告尚未提供获准公开的用户名，图片使用 Anonymous。等级按原始 Token 数解析，显示数值复用报告格式化函数并去掉小数末尾的零。图片不含寄语、互动数或私人资料。版本摘要包含模板、尺寸、语言、分享 ID、公开字段、原始 Token 数及等级。修改素材时同步更新 [template](app/utils/report/preview.ts)。每次先检查公开权限，再查 Worker 实例内的 8 张成图缓存。停止分享或删除后本站返回 404，第三方已保存的副本可能继续显示。
+
 ## 本地统计与验证
 
 ```sh
@@ -111,7 +135,7 @@ git diff --check
 - `/pricing` 通用定价；支付完成后回到 `/pricing?order=...`，从服务端轮询订单状态。
 - Clerk 会话鉴权、D1 本地用户同步、安全登录返回地址。Clerk 控制台中配置的 OAuth/邮箱登录方式由 Clerk 组件承载。
 - Creem 一次性购买、商品价格校验、幂等订单、HMAC webhook 验签、原子发放额度、退款按比例回收、争议记录。
-- GA4 已接入 `G-SNYP5DWY31`，首次页面就绪及 Nuxt 页面切换后上报 pageview；地址中的查询参数和 hash 不参与上报。
+- GA4 已接入 `G-TL5QEKV3ZP`，首次页面就绪及 Nuxt 页面切换后上报 pageview；地址中的查询参数和 hash 不参与上报。
 - D1 + Drizzle 初始迁移、离线可展示的页面、Worker 本地预览及部署脚本。
 
 已移除搜索、报告/PDF、R2、Queues、匿名免费额度、OpenWebNinja、Turnstile、Meta Pixel/CAPI、客服、通知中心及原站品牌资源。未引用的 Element Plus 等依赖也已清理。
@@ -185,7 +209,7 @@ pnpm exec wrangler d1 execute DB --local --file /absolute/path/to/your-products.
 
 ## GA4 和站点信息
 
-GA4 ID `G-SNYP5DWY31` 直接写在 `app/plugins/analytics.client.ts`，不需要 `.env` 或 Worker vars。插件在首次页面就绪和 Nuxt 页面切换完成后发送一次 `page_view`，同一路径的查询参数或 hash 变化不重复计数。页面地址和引荐地址均去掉查询参数及 hash，标题取自更新后的页面；Google Signals 和广告个性化已关闭。
+GA4 ID `G-TL5QEKV3ZP` 直接写在 `app/plugins/analytics.client.ts`，不需要 `.env` 或 Worker vars。插件在首次页面就绪和 Nuxt 页面切换完成后发送一次 `page_view`，同一路径的查询参数或 hash 变化不重复计数。页面地址和引荐地址均去掉查询参数及 hash，标题取自更新后的页面；Google Signals 和广告个性化已关闭。
 
 为避免与手动上报重复，在 GA4「管理 → 数据流 → Web 数据流 → 增强型衡量 → 页面浏览 → 显示高级设置」中关闭“基于浏览器历史事件的页面变化”。上线后可通过 GA4 实时报告检查访问。
 

@@ -13,7 +13,7 @@ test('the named public snapshot is separate from every private-report URL', () =
     assert.ok(isWrappedReportRoute('2026', query))
     assert.equal(isWrappedReportRoute('WalterAIBuilder', query), false)
   }
-  assert.equal(isWrappedReportRoute(crypto.randomUUID(), {}), false)
+  assert.ok(isWrappedReportRoute(crypto.randomUUID(), {}))
 })
 
 test('the official edition carries Codex display data and no account binding', () => {
