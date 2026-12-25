@@ -147,7 +147,7 @@ export function useLetterPrompt(owner: Ref<string | null | undefined>) {
         throw new LetterError('Task changed. Check the report again before requesting another prompt.')
       }
       const retry = action === 'reissue' && slot.status === 'awaiting_letter' && slot.recoverable
-      const prompt = createLetterPrompt(data, retry)
+      const prompt = createLetterPrompt(data, retry, globalThis.location?.origin)
       current.value = undefined
       text.value = prompt
       expires = Date.parse(data.expiresAt)

@@ -50,6 +50,14 @@ Use the verified guide's exact extractor. Never modify the official program. Run
 
 export const wrappedOrigin = 'https://wrapped.codetoken.cloud'
 
+export function promptSubmissionOrigin(origin?: string) {
+  return origin && /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):\d+$/.test(origin) ? origin : wrappedOrigin
+}
+
+export function localSubmissionNotice(origin: string) {
+  return origin === wrappedOrigin ? '' : `Local acceptance test. Use only ${origin} for Skill downloads and submissions. Follow the official Skill validation and review steps, using the loopback HTTP endpoint supplied here in place of its production HTTPS endpoint. Never switch to the production endpoint.\n\n`
+}
+
 export interface PromptTicket {
   taskId: string
   agent: Product
@@ -58,34 +66,36 @@ export interface PromptTicket {
   submissionToken: string
 }
 
-export function createTaskPrompt(agent: Product, ticket: PromptTicket, workflow: 'full' | 'upload' = 'full') {
+export function createTaskPrompt(agent: Product, ticket: PromptTicket, workflow: 'full' | 'upload' = 'full', browserOrigin?: string) {
   if (!isProduct(agent) || ticket.agent !== agent || ticket.year !== reportYear
     || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(ticket.taskId)
     || !/^ctw1_[a-f0-9]{64}$/.test(ticket.submissionToken)
     || !Number.isFinite(Date.parse(ticket.expiresAt)) || Date.parse(ticket.expiresAt) <= Date.now()) {
     throw new Error('INVALID_PROMPT_TICKET')
   }
-  const endpoint = `${wrappedOrigin}/api/report-tasks/${ticket.taskId}/submit`
+  const origin = promptSubmissionOrigin(browserOrigin)
+  const notice = localSubmissionNotice(origin)
+  const endpoint = `${origin}/api/report-tasks/${ticket.taskId}/submit`
   const expiry = new Date(ticket.expiresAt).toISOString()
   const task = `Task ID: ${ticket.taskId}
 Submission endpoint: ${endpoint}
 Expires at (UTC): ${expiry}
 Submission credential: ${ticket.submissionToken}`
   if (workflow === 'upload') {
-    return `CodeToken Wrapped — Upload Only. Continue Part 2 in this conversation using the existing private Part 1 report.json. Do not scan history or collect again. If missing or invalid, stop and ask me to complete Part 1.
-Use Skill v${skillVersion} Part 2 only. Verify saved skill.md or a fresh anonymous GET ${wrappedOrigin}/skill.md (200, no redirects) against SHA-256 ${skillDigest}. On mismatch or expiry stop, keep JSON private and ask me to refresh CodeToken Wrapped and copy a new Upload Prompt. Revalidate V1, agent, year and scope. Show summary and destination, offer local file review. Require fresh explicit approval. Re-read and match SHA-256 or review again. Use only a protected Bearer header.
+    return `${notice}CodeToken Wrapped — Upload Only. Continue Part 2 in this conversation using the existing private Part 1 report.json. Do not scan history or collect again. If missing or invalid, stop and ask me to complete Part 1.
+Use Skill v${skillVersion} Part 2 only. Verify saved skill.md or a fresh anonymous GET ${origin}/skill.md (200, no redirects) against SHA-256 ${skillDigest}. On mismatch or expiry stop, keep JSON private and ask me to refresh CodeToken Wrapped and copy a new Upload Prompt. Revalidate V1, agent, year and scope. Show summary and destination, offer local file review. Require fresh explicit approval. Re-read and match SHA-256 or review again. Use only a protected Bearer header.
 Agent: ${agent}
 Year: ${reportYear}
 ${task}`
   }
-  return `${collectionInstructions(wrappedOrigin, agent, 'Full Workflow')}
+  return `${notice}${collectionInstructions(origin, agent, 'Full Workflow')}
 
 Part 2 — Upload Report
 5. Review locally in either mode. Freeze the exact validated UTF-8 report.json bytes and SHA-256. Run reviewReport below (or its offline equivalent) and display its actual fields in my language. Label verified partial totals, show null as Unknown and preserve measured zero. Show the byte count, missing source statuses, warnings and destination. Tell me: "Your report has not been uploaded yet." Offer Yes, Upload / View Full JSON / No, Keep It Local. For View Full JSON, give me the private local file to open without copying it into chat, then return to review. Only an explicit Yes after this review authorizes this snapshot. Copying this prompt or accepting site privacy is not consent. On refusal, exit, silence or ambiguity keep the private file without a request. Re-read the file before upload. Any change requires validation and fresh approval, including showing the new summary and offering the full file again. CodeToken receives only your aggregated coding statistics and the AI letter you explicitly approve, if you choose to submit one. The coding agent's session, telemetry and cloud processing depend on its provider and your settings.
 
 ${task}
 
-6. Only after confirmation, use a separate one-shot HTTPS client. Keep the credential in memory via a protected input, only in Authorization: Bearer <submission credential>. Never echo, log, persist or place it in commands, URLs, files, environment variables or the body. No cookies, session, redirects, proxies that log secrets, or other destinations. Stop if this is unsafe. POST exactly the validated bytes as application/json, no wrapper. The complete Queue message limit is 120000 bytes and enforced by the server. Never construct a Queue message.
+6. Only after confirmation, use a separate one-shot ${notice ? 'loopback HTTP' : 'HTTPS'} client. Keep the credential in memory via a protected input, only in Authorization: Bearer <submission credential>. Never echo, log, persist or place it in commands, URLs, files, environment variables or the body. No cookies, session, redirects, proxies that log secrets, or other destinations. Stop if this is unsafe. POST exactly the validated bytes as application/json, no wrapper. The complete Queue message limit is 120000 bytes and enforced by the server. Never construct a Queue message.
 
 Use this in-memory request step or its equivalent in any available local language. bytes is the validated file, verifiedHash its lowercase SHA-256 from before review, yes is true only for my explicit approval. validate is the offline gate from step 4, returning true only for a report that passed every check (for Script Mode bind to the actual verified exit-0 output). Never stub it or save a script containing secrets.
 \`\`\`js
@@ -109,5 +119,5 @@ async function submitApproved(bytes, verifiedHash, yes, credential, validate) {
 
 7. Interpret only expected response fields. Never print raw traffic or exceptions. A matching 202 means accepted, not generated. Report queued/processing accurately. Only ready means saved. Direct me to My Wrapped on the website for status and access. Stop on success. On expired/401 stop and ask me to renew on the website. On 409 CONTENT_CONFLICT or TASK_FAILED stop and refer me to the site. On 400/403/404/405/413/415/422 or unexpected responses stop and explain safely. For uncertain network delivery, 409 DISPATCH_PENDING/TASK_CONFLICT, 429 or 503 including Queue failure, honor Retry-After (otherwise wait 30 seconds). Retry at most twice with identical approved bytes, same task and still-valid credential. Never regenerate on retry. On unresolved failure retain the file. Never create, cancel, reissue, replace a version or submit letters yourself.
 
-After acceptance, tell me letters are optional and independent. Once this report is current and ready, I can sign in at ${wrappedOrigin}, open Copy Prompt → Letter Prompts and enter report task ID ${ticket.taskId} if needed. Give the Letter Prompt to the report’s named product. Never pass on this report credential, request letter credentials or launch another agent.`
+After acceptance, tell me letters are optional and independent. Once this report is current and ready, I can sign in at ${origin}, open Copy Prompt → Letter Prompts and enter report task ID ${ticket.taskId} if needed. Give the Letter Prompt to the report’s named product. Never pass on this report credential, request letter credentials or launch another agent.`
 }

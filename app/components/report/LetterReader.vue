@@ -286,6 +286,9 @@ onBeforeUnmount(() => {
         {{ nickname }}. {{ report.partial ? 'Partial coverage.' : '' }}
         {{ numberLabel(report.totalTokens) }} tokens, {{ report.activeDays }} active days,
         {{ report.longestStreak }} days in a row, {{ numberLabel(report.sessions) }} sessions.
+        <template v-if="report.observedRange">
+          Observed {{ report.observedRange[0] }} through {{ report.observedRange[1] }} in {{ report.timeZone }}.
+        </template>
         <template v-if="report.identity">
           Preview level {{ report.identity.level }}, {{ report.identity.title }}.
           {{ report.identity.badges.join(', ') }}.

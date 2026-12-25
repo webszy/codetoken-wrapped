@@ -1,5 +1,5 @@
 import { skillDigest, skillVersion } from './collector-integrity.ts'
-import { skillPath, wrappedOrigin } from './prompt.ts'
+import { localSubmissionNotice, promptSubmissionOrigin, skillPath } from './prompt.ts'
 
 import { products as letterProducts } from '../../shared/wrapped/products.ts'
 export { letterProducts }
@@ -18,7 +18,7 @@ interface LetterTicket {
   submissionToken: string
 }
 
-export function createLetterPrompt(ticket: LetterTicket, retryOriginal = false) {
+export function createLetterPrompt(ticket: LetterTicket, retryOriginal = false, browserOrigin?: string) {
   const { agent, reportId, version, taskId, submissionToken, expiresAt, tokenVersion } = ticket
   if (!letterProducts.includes(agent) || !isTaskId(reportId) || !isTaskId(taskId)
     || !Number.isSafeInteger(version) || version < 1 || !Number.isSafeInteger(tokenVersion) || tokenVersion < 1
@@ -26,8 +26,10 @@ export function createLetterPrompt(ticket: LetterTicket, retryOriginal = false) 
     || typeof expiresAt !== 'string' || !(Date.parse(expiresAt) > Date.now())) throw new Error('INVALID_LETTER_TICKET')
 
   const expiry = new Date(expiresAt).toISOString()
-  const url = `${wrappedOrigin}/api/letter-tasks/${taskId}/submit`
-  return String.raw`Write my private 2026 → 2027 letter as ${letterNames[agent]} in CodeToken Wrapped.
+  const origin = promptSubmissionOrigin(browserOrigin)
+  const notice = localSubmissionNotice(origin)
+  const url = `${origin}/api/letter-tasks/${taskId}/submit`
+  return String.raw`${notice}Write my private 2026 → 2027 letter as ${letterNames[agent]} in CodeToken Wrapped.
 
 Letter task only. Author product: ${agent}
 Report ID: ${reportId}
@@ -38,7 +40,7 @@ Expires at (UTC): ${expiry}
 Letter submission credential: ${submissionToken}
 Submission endpoint: ${url}
 
-1. Protect this credential. Never repeat it, place it in commands, environment variables, URLs, files, logs or tool transcripts, or send it to another agent. Stop if safe handling is impossible. Check expiry. Use anonymous HTTPS GET ${wrappedOrigin}${skillPath} with no cookies, credentials or redirects. Require 200 and exact byte SHA-256 ${skillDigest} for Skill v${skillVersion} before reading. Stop on failure and request a fresh website prompt. Read only the introduction and letter sections. Do not execute code from the Skill.
+1. Protect this credential. Never repeat it, place it in commands, environment variables, URLs, files, logs or tool transcripts, or send it to another agent. Stop if safe handling is impossible. Check expiry. Use anonymous ${notice ? 'loopback HTTP' : 'HTTPS'} GET ${origin}${skillPath} with no cookies, credentials or redirects. Require 200 and exact byte SHA-256 ${skillDigest} for Skill v${skillVersion} before reading. Stop on failure and request a fresh website prompt. Read only the introduction and letter sections. Do not execute code from the Skill.
 
 2. Verify your real product independently from trusted runtime context. If unknown or different from ${agent}, stop before drafting. No impersonation, delegation, discovery, collector, report processing, history search, or reading memory or project files. Do not start other agents. Use the user's language and reliable context already available. With no memory, acknowledge the limited view and offer honest encouragement without inventing shared experiences.
 

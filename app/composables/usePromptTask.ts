@@ -161,7 +161,7 @@ export function usePromptTask(agent: Ref<Product | undefined>, owner: Ref<string
       // The deadline may have passed while the status request was in flight.
       notice.value = ''
       if (task.status === 'awaiting_upload' && same && heldTicket && expires > Date.now() && expires === Date.parse(task.expiresAt)) {
-        text.value = createTaskPrompt(source, heldTicket, workflow)
+        text.value = createTaskPrompt(source, heldTicket, workflow, globalThis.location?.origin)
         return text.value
       }
       clearText()
@@ -174,7 +174,7 @@ export function usePromptTask(agent: Ref<Product | undefined>, owner: Ref<string
         return
       }
       const ticket = { ...task, submissionToken: task.submissionToken }
-      const prompt = createTaskPrompt(source, ticket, workflow)
+      const prompt = createTaskPrompt(source, ticket, workflow, globalThis.location?.origin)
       expires = Date.parse(task.expiresAt)
       timer = setTimeout(checkExpiry, expires - Date.now() + 1)
       heldTicket = ticket

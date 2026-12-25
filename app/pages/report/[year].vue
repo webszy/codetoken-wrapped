@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useAuth, useUser } from '@clerk/nuxt/composables'
-import { resolveReportYear } from '~/constants/featured-report'
+import { featuredReport, isPersonalReport, isWrappedReportRoute, resolveReportYear } from '~/constants/featured-report'
 import { useEnvelopeTask } from '~/composables/useEnvelopeTask'
 import { reportProfile, usePersonalReport } from '~/composables/usePersonalReport'
 import { cardDescription, createReportCard } from '~/utils/report/artwork'
@@ -9,21 +9,22 @@ import type { LetterEdition } from '~/utils/report/letter-book'
 
 definePageMeta({
   layout: 'wrapped',
-  key: route => Object.hasOwn(route.query, 'task') || Object.hasOwn(route.query, 'version') ? route.fullPath.split('#')[0]! : route.path,
-  validate: route => resolveReportYear(route.params.year) === 2026,
+  key: route => isPersonalReport(route.query) ? route.fullPath.split('#')[0]! : route.path,
+  validate: route => isWrappedReportRoute(route.params.year, route.query),
 })
 
 const route = useRoute()
 const year = resolveReportYear(route.params.year)!
 // Even an empty or malformed personal link must never enter the demo branch.
-const personal = Object.hasOwn(route.query, 'task') || Object.hasOwn(route.query, 'version')
+const personal = isPersonalReport(route.query)
 const saved = Object.hasOwn(route.query, 'version')
 const rawVersion = route.query.version
 const version = typeof rawVersion === 'string' && /^[1-9]\d*$/.test(rawVersion) ? Number(rawVersion) : NaN
 const taskId = computed(() => year === 2026 && (!saved || Number.isSafeInteger(version))
   && typeof route.query.task === 'string' ? route.query.task : '')
-const preview = !personal && import.meta.dev && year === 2026
 const { scenario, letter, view } = route.query
+const preview = !personal && import.meta.dev && route.params.year === String(year) && (scenario !== undefined || letter !== undefined)
+const official = !personal && !preview ? featuredReport : null
 const edition = shallowRef<LetterEdition>()
 const reader = shallowRef<Component>()
 const finished = ref(false)
@@ -66,7 +67,7 @@ const locked = computed(() => !!task && task.state.value !== 'ready')
 const body = task ? usePersonalReport(task.confirmed, task.recheck) : undefined
 const paper = ref<'loading' | 'error' | 'ready'>('loading')
 const paperStatus = computed(() => body?.failed.value ? 'error' : paper.value)
-const reading = computed(() => phase.value === 'open' && (preview || (personal && paperStatus.value === 'ready')))
+const reading = computed(() => phase.value === 'open' && (preview || !!official || (personal && paperStatus.value === 'ready')))
 
 async function preparePersonal() {
   const report = body?.report.value
@@ -173,6 +174,18 @@ onMounted(async () => {
       reader.value = component.default
       return
     }
+    if (official) {
+      const [{ officialDemo }, component] = await Promise.all([
+        official.load(),
+        import('~/components/report/LetterReader.vue'),
+        cover.value?.decode(),
+        glove.value?.decode(),
+      ])
+      if (!scene) return
+      edition.value = officialDemo
+      reader.value = component.default
+      return
+    }
     const [card] = await Promise.all([
       createReportCard(year, siteName),
       cover.value?.decode(),
@@ -201,7 +214,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main ref="root" class="report" :data-arrival="arrival" :class="{ proof: preview || personal, reading, finished }">
+  <main ref="root" class="report" :data-arrival="arrival" :class="{ proof: preview || personal || !!official, reading, finished }">
     <svg width="0" height="0" aria-hidden="true" class="absolute">
       <defs>
         <clipPath id="envelope-flap" clipPathUnits="objectBoundingBox">

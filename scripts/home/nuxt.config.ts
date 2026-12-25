@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { addServerHandler, installModule } from 'nuxt/kit'
 import { reportYear } from '../../app/constants/prompt'
+import { featuredReport } from '../../app/constants/featured-report'
 import project from '../../nuxt.config'
 
 // Use the Wrapped pages without importing the starter's billing, D1 or API routes.
@@ -77,10 +78,11 @@ export default defineNuxtConfig({
     },
     'pages:extend'(pages) {
       const included = pages.filter(page => ['/', '/privacy', '/terms'].includes(page.path) || page.name === 'report-year')
-      // SSR must not expose additional years beyond the published demo.
+      // Only the annual route and the named official snapshot are public candidates.
       const report = included.find(page => page.name === 'report-year')
       if (!report) throw new Error('Missing Wrapped report page')
-      report.path = `/report/:year(${reportYear})`
+      const reportPaths = [reportYear, featuredReport?.slug].filter(Boolean).join('|')
+      report.path = `/report/:year(${reportPaths})`
       pages.splice(0, pages.length, ...included)
     },
   },

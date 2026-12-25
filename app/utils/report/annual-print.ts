@@ -107,4 +107,7 @@ export function annualPrint(p: Print, data: LetterData, nickname: string, avatar
     const assessment = data.personal ? 'Level, title & badges · Not rated' : 'No rank awarded'
     label(data.partial && !data.personal ? 'Partial year · observed activity only' : assessment, 400, 708, 39, gold, 'ReportItalic')
   }
+  if (data.observedRange) {
+    label(`Observed ${data.observedRange.join(' – ')} · ${data.timeZone}`, 400, 778, 21, blue, 'Georgia', 0, 630)
+  }
 }

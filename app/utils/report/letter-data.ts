@@ -35,6 +35,7 @@ export interface LetterSeries {
 export interface LetterData {
   personal: boolean
   through: string
+  observedRange?: readonly [string, string]
   modelRequests: number | null
   agentCount: number
   modelCount: number

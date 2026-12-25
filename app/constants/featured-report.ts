@@ -1,7 +1,28 @@
 import { reportYear } from './prompt.ts'
+import type { LetterEdition } from '../utils/report/letter-book'
 
-export const featuredReportUrl = `/report/${reportYear}`
+interface FeaturedReport {
+  slug: string
+  load: () => Promise<{ officialDemo: LetterEdition }>
+}
+
+// Set to null to retire the snapshot and restore the original year-only Demo.
+export const featuredReport: FeaturedReport | null = {
+  slug: 'WalterAIBuilder',
+  load: () => import('../utils/report/official-demo.ts'),
+}
+
+export const featuredReportUrl = `/report/${featuredReport?.slug ?? reportYear}`
 
 export function resolveReportYear(param: unknown) {
+  if (featuredReport && param === featuredReport.slug) return reportYear
   return typeof param === 'string' && /^20\d{2}$/.test(param) ? Number(param) : undefined
+}
+
+export function isPersonalReport(query: Record<string, unknown>) {
+  return Object.hasOwn(query, 'task') || Object.hasOwn(query, 'version')
+}
+
+export function isWrappedReportRoute(param: unknown, query: Record<string, unknown>) {
+  return param === String(reportYear) || (!!featuredReport && param === featuredReport.slug && !isPersonalReport(query))
 }
