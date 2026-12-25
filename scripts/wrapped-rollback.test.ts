@@ -113,3 +113,36 @@ test('direct DML on all business tables and missing control state fail closed', 
   await assert.rejects(readWriteFence((query: string) => sql.prepare(query).all()), /INVALID_HOME_CONTROL/)
   assert.throws(() => sql.exec('DELETE FROM reports'), /writes blocked/)
 })
+
+test('maintenance defers whole queue and DLQ batches, skips Cron and resumes without losing a receipt', async (t) => {
+  const { queued, scheduled } = await import('./home/background.ts')
+  const f = await fixture(t)
+  assert.equal((await f.post(body)).status, 202)
+  const events: string[] = []
+  const batch = (queue: string) => ({
+    queue, messages: [{ body: f.messages[0], attempts: 4, ack: () => events.push('ack'), retry: () => events.push('retry') }],
+    retryAll: ({ delaySeconds }: { delaySeconds: number }) => events.push('retryAll:' + delaySeconds),
+  }) as unknown as Parameters<typeof queued>[0]
+  const tick = () => scheduled({} as Parameters<typeof scheduled>[0], f.env)
+  const main = batch('codetoken-wrapped-submissions')
+  f.sql.exec("UPDATE report_tasks SET updated_at=0; UPDATE home_control SET writes_blocked=1")
+  const changes = () => f.sql.prepare('SELECT total_changes() n').get()!.n
+  const before = changes()
+  await tick()
+  await queued(main, f.env)
+  await queued(batch(deadQueue), f.env)
+  assert.deepEqual(events, ['retryAll:900', 'retryAll:900'])
+  assert.equal(changes(), before)
+  assert.equal(f.status(), 'queued')
+  f.sql.exec('UPDATE home_control SET writes_blocked=0')
+  await tick()
+  assert.ok(f.sql.prepare('SELECT recovery_message_id FROM report_tasks').get()!.recovery_message_id)
+  await queued(main, f.env)
+  assert.equal(f.status(), 'ready')
+  assert.equal(events.at(-1), 'ack')
+  f.sql.exec('DROP TRIGGER protect_home_control; DELETE FROM home_control')
+  await queued(main, f.env)
+  f.sql.exec('DROP TABLE home_control')
+  await queued(main, f.env)
+  assert.deepEqual(events.slice(-2), ['retryAll:900', 'retryAll:900'])
+})

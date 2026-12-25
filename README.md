@@ -94,8 +94,8 @@ git diff --check
 2. 先执行 `pnpm run db:preflight:home --remote` 和 `pnpm run db:readiness:home --remote`。前者检查历史内容及关联，后者还核对目标、登记和按迁移重建的结构。若只缺待应用版本，就绪检查应以 MIGRATION_REQUIRED 退出。其他失败先查原因，不允许跳过。不要手动重放 0004 或 0005。
 3. 预约维护窗口，暂停并行发布和人工写。临时阻止全部 Owner 写、统计及寄语 submit，包括旁路域名。等待旧 HTTP 请求完成，对账预留、在途任务、主队列、延迟重试和 DLQ。排空后暂停两队列投递，切勿清空。暂停 Cron 并等待配置传播和旧批次退出。确认连续快照稳定，记录未完成删除和退役状态。缺少停写或恢复能力时停止切换。
 4. 记录并验证 D1 Time Travel 恢复点、时间、迁移清单、计数和受保护的删除核对记录。确认停写后才在受控作业设置 `WRAPPED_WRITES_FROZEN=confirmed`。这是人工确认，不能阻止任何写入。窗口失效时撤销确认并从头复核。冻结后重跑只读预检。必要时独立运行 `pnpm run db:migrate:home`，程序会再次检查并只执行未登记迁移。从 0005 只补 0006、0007，从 0006 只补 0007。0007 初始化调度游标及阻写开关，默认允许写入，外部停写必须持续。迁移后核对历史计数、指针、外键、删除状态，并再次运行远端就绪检查。
-5. 仅在通过检查且获准发布后执行 `pnpm run deploy:home`。它不执行迁移，必须通过工程验收、制品本地冒烟、目标和实时 D1 就绪检查。HTTP、Consumer 和 Cron 属于同一模块。发布前确认数据库足以接受新版 Cron 恢复，防止发布配置恢复定时器后与冻结操作重叠。避免新旧版本混流。同步切换 Worker、ASSETS、Skill、Collector 及 Schema。直接调用外部 Wrangler 可以绕开项目脚本，应限制部署凭证与 CI 入口。
-6. 核查版本、流量、绑定、触发器和暂停状态。运行 `pnpm check:skill:http --production --home`，核对哈希资源、稳定文件摘要、HTML 及私有 API 缓存、匿名拒绝和法律页面。确认新消费者后恢复队列，核对定时器并观察至少一轮。用受权测试账号验证登录、任务、上传、Ready、下载、历史、寄语及删除后旧凭证失效。再开放公共写入，清除冻结声明并跟踪错误、积压及最老删除等待时间。
+5. 保持外层阻写、主队列和 DLQ 暂停，确认 Cron 列表为空且传播完成。将当前承接全部流量的 Worker Version ID 记为 `WRAPPED_PREVIOUS_VERSION`。执行 `node scripts/home/maintenance.mjs lock` 并用 `pnpm run db:rollback-check:home --remote` 确认 `DATABASE_READY_WRITES_BLOCKED`。仅通过 `pnpm run deploy:home` 发布。该命令重跑工程门禁、制品冒烟、目标及 D1 核验，检查暂停状态，使用空 Cron 列表发布同一包，不执行迁移或解除阻写。限制绕过入口的发布权限。
+6. 复核绑定、流量、阻写开关及暂停状态，运行 `pnpm check:skill:http --production --home`，检查示例、法律页面、登录入口、匿名拒绝及缓存。只在新版独占流量、旧实例退出且冒烟通过后，将新版 Version ID 记为 `WRAPPED_VERIFIED_VERSION`，执行 `node scripts/home/maintenance.mjs unlock`。确认 `DATABASE_READY` 后分别恢复主队列和 DLQ，对账，再恢复 Home 配置中的 Cron，观察至少一轮成功执行。最后开放用户写入，清除窗口变量并跟踪异常及删除积压。真实用户完整业务验证单独授权。
 
 **跨版本恢复。** 切换前提醒用户刷新已打开的首页。旧版缺少操作意图的请求会被拒绝。遇到不兼容或摘要不符时停止使用旧 Prompt，保留本地 JSON，刷新后检查 My Wrapped 中的任务，重新复制对应 Prompt。已有本地统计请使用同一 Agent 的 Upload Only，按新 Prompt 核验 Skill、文件及任务范围，重新审阅确认。不要自动重建、重签或忽略摘要。已运行的旧脚本可能只能显示通用错误。
 

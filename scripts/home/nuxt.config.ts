@@ -1,6 +1,5 @@
 import { fileURLToPath } from 'node:url'
 import { addServerHandler, installModule } from 'nuxt/kit'
-import { creatorXUsername } from '../../app/constants/creator-projects'
 import { reportYear } from '../../app/constants/prompt'
 import project from '../../nuxt.config'
 
@@ -81,7 +80,7 @@ export default defineNuxtConfig({
       // SSR must not expose additional years beyond the published demo.
       const report = included.find(page => page.name === 'report-year')
       if (!report) throw new Error('Missing Wrapped report page')
-      report.path = `/report/:year(${reportYear}|${creatorXUsername})`
+      report.path = `/report/:year(${reportYear})`
       pages.splice(0, pages.length, ...included)
     },
   },

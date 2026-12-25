@@ -1,6 +1,174 @@
 # Stage 07.V.2 — Production Migration & Deployment
 
-**BLOCKED — MIGRATION OR DEPLOYMENT NOT AUTHORIZED / NOT READY**
+## V.2 恢复执行记录
+
+**PASS — PRODUCTION DEPLOYED**
+
+[CodeToken Wrapped](https://wrapped.codetoken.cloud/) 已恢复正常访问。维护作业于 00:22 启动，临时外层阻写约 00:24–01:12，01:13:47 终检完成。D1 已登记至 0007，状态为 `DATABASE_READY`。新版 Worker 承接 100% 流量，Skill 2.2.0 已上线。主队列、DLQ 和 Cron 全部恢复。
+
+2026-12-25 UTC，用户明确批准本次完整生产维护窗口，确认自己是唯一操作人并暂停窗口内其他写入。数据库恢复和异常回滚需另行确认。本文首节记录实际切换，文后 12 月 24 日暂停记录仅作历史依据。
+
+### 两项修复与回归
+
+| 项目 | 结果 |
+| --- | --- |
+| 首页与路由 | 恢复 `/report/2026` 和原 Demo 文案。Home 只匹配 2026，移除创作者用户名别名。保留 task、version 参数存在即走私人分支的规则。未更改动画、数据、登录、权限或统计协议 |
+| 最终 Home Worker HTTP | 本地实际无二次打包的 Worker 通过。首页链接正确，Demo 200。正常 task、空 task、错误 task、仅 version、错误 version 均为私人页面，带 noindex 且无 Demo 标识。Walter 地址、有 task 的 Walter 地址、任意 UUID、未发布年份均为 404。匿名私人 API 返回 401 及 private, no-store |
+| 后台写保护 | `scripts/home/background.ts` 在执行 Cron 与两队列回调之前检查 0007 控制行。阻写、控制行缺失或查询失败时，Cron 不运行，队列整批 [retryAll](https://developers.cloudflare.com/queues/configuration/batching-retries/) 延迟 900 秒，不确认、不执行业务。该防线不替代暂停投递和保留期监控。原有 0007 触发器保护并发切换时的业务写入 |
+| 维护入口 | `scripts/home/maintenance.mjs` 仅供操作人。验证冻结声明、目标、单版本 100% 流量、真实绑定、队列暂停和空 Cron。锁定和解锁均先后校验完整结构及历史，以单行条件更新核实开关。解锁必须匹配冒烟通过的新版 Version ID 且区别于旧版。无公开切换 API |
+| 正式门禁 | `deploy:home` 要求真实的 DATABASE_READY_WRITES_BLOCKED，缺迁移、目录或历史异常均阻断。发布前再核对控制面和已冒烟包的摘要，使用空 Cron 配置发布，不解除数据库阻写。常规就绪检查保留 DATABASE_READY。运维步骤见 [Home 发布顺序](../README.md#wrapped-发布顺序) |
+| 专项与工程 | 发布及回滚专项 10/10。独立目录冻结安装成功。`pnpm run check:release:home` 退出 0，含 test:unit 425/425、0 跳过、lint、registry、应用和 Collector 类型、Drizzle、根及 Home 构建、Worker 和 Server 类型、两次 dry-run、HTTP 验收。45 个版本资源、latest.json 和 26 个稳定资源通过。git diff --check 通过 |
+
+### 冻结候选
+
+以 main 的 `f5a3bb85514dbdc6b1949dd4fb6d62b948bc51f2` 为基线，叠加本轮修正，独立快照未提交、未推送。排除 .openidea/、未跟踪 V.3 报告、依赖、构建缓存与私有环境。原迁移 0000–0007、锁文件、Skill、Collector、Schema 摘要不变。原 HEAD 单独无法复现候选。制品在正式发布作业中重新构建并就地验收，不能把本地摘要当作生产制品摘要。
+
+| SHA-256 对象 | 摘要 |
+| --- | --- |
+| 437 项源码清单 | `b645fcc0840ad49cad228415919963f92520b6da2237c3aae21158f1a8954f5b` |
+| 源码归档 | `9d9a17d66a97fa5ffbb290e719a4aed78c4212d8a4f737f9072828f8ac13f6fe` |
+| 最终本地门禁 Worker | `35de5a29be63197a56697d21c43253515e90f16f62105e82e924214e5e1074c1` |
+| 最终本地门禁静态清单 | `4f160f8c3e1d53396420828b049fe862f24c16af1bce9a4a42372dc06c2f2123` |
+| 无 Cron 发布配置 | `67bf64ea8c886d6380c85f23e763a81925eb541d679250a732395c8d7ad1290f` |
+
+<details>
+<summary>437 项清单的增量，覆盖文末原始 434 项清单中的同路径条目并添加新路径，按路径字节排序，UTF-8 LF</summary>
+
+本报告自身使用本次补记前的快照。完整清单及归档保存在本机受限临时目录 `/private/tmp/wrapped-cutover.ps0QBFlV/` 的 `rc.sha256` 和 `src.tar`。临时路径可能被系统清理。
+
+```text
+ba54b23a4be15218cbcff107e48144e0a5be0e2bc02265f6653b75a990918425  README.md
+4bf7d2b7d159ca1a848dfc251bf350e3a936945dd2f16c8e8c0f15bab9593c15  app/constants/featured-report.ts
+445893b0bc6d3f941603a87a3bcacdd4614cb67d12f0221e24cc65432a7f61ad  app/pages/index.vue
+b3808c9fde30b010d54ab817368b7df63cb7152a2ddacb6e79f48417e1859886  app/pages/report/[year].vue
+f66c8c812d6917425b87a038d07ed90b114b12057471d0a95628e4d7537a563f  docs/stage-07.V.2-production-migration-deployment-report.md
+4d069536c61a50f0bbd62286519b193482a044b2b94a18c6ad6cf0de85647fcb  scripts/home/background.ts
+2605726c42e6ab85b55ff00d21bee8907e3b49e5b7c44d2df3adc4621d5223e9  scripts/home/check-cache.mjs
+b9a7ef89b40caeb68d8ce525764828d3f349141b4e9555c39b285d8edc175f34  scripts/home/check-release.mjs
+e38421172747a1457f3a1c0a13f18451ca1bc9b8d5ddfe936c5f57c7f4f11afe  scripts/home/guarded-migrations/README.md
+8f203b89791ab941e0348a8321bf6e5b1a825b8b6cf27b25edb84243a66ccf53  scripts/home/maintenance.mjs
+d9ac622a85b3ef1f8383c0077700762bbd4a461ac51333a7611fc80036a10ffb  scripts/home/migrate.mjs
+b17f7325aac19cf7fdc9097cdb06c11a74e4851d08340fbae2b81bfeb8484fc5  scripts/home/nuxt.config.ts
+ff06f7fc61188cc3ce8ced7f3334bb4fe8117041ca6f89d1dce3783d28cacf4a  scripts/home/release-gate.mjs
+1e38a76114f21009664d98a0d062cb2c34e5cc3111783c7243c4a967c2732b67  scripts/home/worker.ts
+69caaa0bfa11a9cea737a27e62958969252a649aec232ed73d4ae4055cb69b42  scripts/wrapped-release-gate.test.ts
+a1f63cd2f3d1037b000c237679ec51a4212b103673f67fda588fb8641c7d0a3a  scripts/wrapped-rollback.test.ts
+```
+
+</details>
+
+### 维护前基线（2026-12-24 UTC）
+
+23:44–23:49 UTC 只读复核。账户及 WRAPPED_DB 目标指纹通过，生产仍为 Deployment `2d3bb6d2-8162-40cd-abeb-b1772e098c11`、Version `c4f6e379-5ef4-4e37-a767-32be258c9a5e` 承接 100%。域名、5 个限流绑定、两队列标识与消费者、Clerk live 配置匹配。无额外普通 Worker 路由，预览和 workers.dev 关闭。WAF API 403，Chrome 已登录，自定义规则 0/5。未创建或修改规则。
+
+- 正式 preflight 退出 0。3 报告、2 个已保存版本、4 寄语、0 异常。1 个过期的等待上传任务，另有 1 条终止任务的无正文回执。发送租约、待删除、退役均为 0。
+- readiness 退出 1 并返回 MIGRATION_REQUIRED。登记 0000–0005，7 表、21 索引、24 触发器。待补 0006 和 0007。旧站为 Skill 2.1.0、Collector 1.2.0。主队列和 DLQ 均未暂停，积压均为 0，Cron 每 10 分钟。
+
+### 维护与停写证据（2026-12-25 UTC）
+
+| 时间 | 生产操作及复核 |
+| --- | --- |
+| 00:22–00:23 | 启动窗口。复核 `wrangler.home.jsonc`、账户、`codetoken-wrapped`、生产域名、WRAPPED_DB 和两队列，确认旧版本仍为 100%。采集七张业务表的关联字段摘要与计数作为基线 |
+| 00:24 | 经 Chrome 在 codetoken.cloud 启用临时 WAF 规则 `Wrapped V2 maintenance 20261225`，仅拦截 wrapped.codetoken.cloud 上 GET、HEAD 以外的方法。九个匿名无凭证写入探针全部收到边缘 403，覆盖创建及重新生成共用入口、补发、取消、统计提交、寄语创建、补发、更新、提交和删除 |
+| 00:25:26 | 依次暂停 `codetoken-wrapped-submissions` 和 `codetoken-wrapped-dead` 投递，保留消息和消费者，清空 Cron 配置。回读两队列均暂停且积压为 0 |
+| 00:26–00:41 | 等待传播。尽管配置已空，00:30 仍有一次定时执行，错误为 0。00:26:15、00:30:56、00:35:38、00:40:19、00:41:13 五次采样与基线一致。发送租约、排队或处理中任务、无法对账的空回执、待删除、退役及外键错误均为 0 |
+| 00:41:31 | 确认停写后记录并回读 D1 Time Travel 书签、目标指纹、迁移登记、汇总与摘要。恢复记录仅存本机权限 0700 的受限目录，文件权限 0600。书签和用户数据不入库。停写声明仅传给后续受保护作业的子进程 |
+
+### 数据库迁移与保护
+
+- 00:42:03–00:42:20，正式 `db:preflight:home --remote` 通过，`db:readiness:home --remote` 按预期返回 `MIGRATION_REQUIRED`。实际登记截至 0005。
+- 00:42:20–00:42:41，`pnpm run db:migrate:home` 退出 0，仅应用 `0006_deletion_schedule.sql` 和 `0007_home_control.sql`，返回 `applied=2`。未重放已登记迁移。00:42:59 再次通过预检和 `DATABASE_READY`。
+- 00:43:22，登记 0000–0007。8 张应用表、21 个索引、48 个触发器。3 份报告、4 个统计任务、3 条回执（2 个已保存版本，1 条终止任务无正文）、4 条意图、4 个寄语任务、4 条寄语、0 个退役记录。报告与分享标识、归属、当前版本、任务指针、回执摘要、寄语关联等字段的分表摘要与恢复点一致。历史正文校验 0 异常，外键错误 0。
+- 00:44 首次锁定返回 `MAINTENANCE_CHECK_FAILED`。保持外层封锁，回读控制行仍为 0，核对历史摘要、暂停状态及旧版流量后，使用原维护入口附加脱敏 HTTP 诊断。00:45:48 确认单行条件更新，00:46:07 正式回滚检查及就绪检查均为 `DATABASE_READY_WRITES_BLOCKED`。首次失败的具体原因未确认。
+
+### 正式 Worker 与资源
+
+00:46–00:47 首次 `pnpm run deploy:home` 在本地 Skill 验证后、制品指纹及上传前返回 `WRAPPED_RELEASE_BLOCKED`。未取得更具体错误。复核本地 Worker 的 HTTP 验收、旧版 100% 流量及持续阻写后，使用同一冻结源码重新运行完整正式入口。未复用首次失败的制品，未跳过检查。
+
+00:49:03–00:50:34 第二次正式作业退出 0。425/425，跳过 0，工程门禁、两套构建、dry-run、同作业实际制品 HTTP 检查及生产阻写检查通过。45 个版本化资源、latest.json 和 26 个稳定资源通过检查。以下摘要取自成功发布作业的本地待上传包。
+
+| 项目 | 实际值 |
+| --- | --- |
+| Cloudflare 创建部署时间 | 2026-12-25 00:50:23 UTC |
+| Deployment ID | `b2682aca-14f2-4127-9297-7a591bb9817f` |
+| Worker Version ID | `aac2ba0a-5b46-4488-bcd8-5936acce52bf`，单版本 100% |
+| Worker SHA-256 | `0a21bb144f325825b2970398ee281256dc0471fc43cf26bd2a65e74142af1c08` |
+| 静态资源清单 SHA-256 | `b577827ac490e408ab4e14c14936df85e3040ad02fa9b3cbe96ece7142bbb7e0` |
+| 发布配置 SHA-256 | `67bf64ea8c886d6380c85f23e763a81925eb541d679250a732395c8d7ad1290f` |
+
+### 生产冒烟与恢复
+
+00:50:57–00:51:48 在外层封锁及 D1 阻写下完成线上检查。重新核实唯一部署版本、域名、D1、队列、静态绑定、Clerk 生产配置与 5 个限流绑定。两队列仍暂停，积压均为 0，Cron 为空，九个写入探针仍为 403。正式历史预检无异常，`db:rollback-check:home` 返回 `DATABASE_READY_WRITES_BLOCKED`，七表摘要仍一致。
+
+| 在线检查 | 结果 |
+| --- | --- |
+| 首页、/privacy、/terms | 均为 200，首页链接指向 /report/2026 |
+| /report/2026 | 200。带随机 task、空 task 或仅 version 时进入私人页面，均无 Demo 标识 |
+| /report/WalterAIBuilder、随机报告标识 | 均为 404 |
+| 私人 API | 匿名访问拒绝，概览 401，`private, no-store` |
+| `pnpm check:skill:http --production --home` | 退出 0。Skill 2.2.0、内嵌 Collector 1.2.0 和线上 Prompt 包匹配。Skill SHA-256 为 `adaf78a58fa8174f0b292372496a14bef266b3c8042afed080c7171c61696b28` |
+| 缓存和内容 | 抽查哈希 JS、CSS，逐字节摘要匹配且 `max-age=31536000, immutable`。Skill、统计规范和 V1 Schema 摘要匹配且 `max-age=0, must-revalidate` |
+
+00:58:02–00:58:38 在保留 WAF、暂停两队列和 Cron 的情况下再次复核 100% 新版流量。正式维护入口解除 D1 阻写，仅一行变更，入口复验和独立就绪检查均返回 `DATABASE_READY`。
+
+| 时间（UTC） | 恢复步骤及结果 |
+| --- | --- |
+| 00:59:15、00:59:46 | 依次恢复主队列和 DLQ。两次均核验新版流量、数据库正常就绪与外层封锁，两个队列积压均为 0。未清空、重投或人为制造消息 |
+| 00:59:53、01:00:21 | 队列恢复后重算业务摘要，与恢复点匹配。控制行唯一且 writes_blocked=0。恢复原 Cron `*/10 * * * *` 并回读 |
+| 01:10–01:12 | Cloudflare 聚合指标确认 01:10 定时执行 1 次，错误 0。两队列均未暂停且无积压，业务摘要、历史完整性、外键及就绪检查通过，九个入口仍受 WAF 保护 |
+| 01:12:45–01:13:09 | 仅撤销本窗口临时规则，控制台恢复至 0/5。九个匿名写入探针全部由边缘 403 转为应用 JSON 401，均为 `private, no-store`。解封后重新验证页面、路由、私人 API、实际资源及缓存，全部通过 |
+| 01:13:47 | 确认同一 Deployment 及 Version 100%，两队列正常、积压 0、Cron 配置匹配。生产预检及就绪检查退出 0，`DATABASE_READY`。3 份报告、2 个已保存版本、4 条寄语，异常 0。停写声明未留在运行环境 |
+
+### 回滚状态、剩余风险与验收结论
+
+本次未执行数据库恢复、Worker 回滚或队列重放。若后续发生异常，先恢复维护保护并优先前向修复，禁止旧版直接接管写入。恢复数据库前须另行获准并核对书签之后的删除决定、退役记录及凭证变更。无法确认权限安全时保持私人服务关闭。书签及候选归档在本机受限临时目录，可能被系统清理。部署时的基线提交 `f5a3bb8` 不含本轮最终修复。部署后提交前复核了冻结清单的 437 个文件，除补记切换结果的本报告外，其余 436 个文件的 SHA-256 均与部署快照一致。
+
+终检时 Cloudflare 近 20 分钟聚合视图可见 12 次 fetch 和 1 次 Cron，错误均为 0。该视图有采集延迟。原有一项已过期等待上传和一条终止任务空回执仍保留，发送租约及待删除均为 0。队列恢复按投递开关、绑定、积压及 D1 对账验收，窗口内没有生产业务消息用于验证新提交。未执行真实 Clerk 登录上传闭环、创建个人报告或发布 Walter 示例，这些项目留给 V.3。
+
+本节为 V.2 最终结果。Demo 兼容、维护阻写、工程门禁、迁移及历史校验、正式发布、生产冒烟、后台恢复与外部解封全部通过。下方为此前的历史记录。
+
+---
+
+## V.2 复查与隔离演练
+
+以下记录更新 16:30 暂停时的结论。时间均为 2026-12-24 UTC。**生产变更仍为 0，未进入 V.3。** 本次授权覆盖同账户内一个无公网入口的隔离 Worker、一个测试 D1 和两个测试队列的演练及清理，以及在 Chrome 只读检查 WAF。用户确认自己是唯一操作人，维护期间能停止人工、脚本、CI 和其他旁路写入。此确认不包含启用生产维护规则、迁移、发布或恢复生产 D1。
+
+### 已取得的证据
+
+- 已推送的 main 提交 `f5a3bb85514dbdc6b1949dd4fb6d62b948bc51f2` 含下方原快照 434 项及本报告初版。隔离解包后逐项匹配。435 项清单按 Git 路径顺序逐文件计算 SHA-256，再对清单求 SHA-256，结果为 `f9ffc46ed4e82afd37a3cdfae19d62f254d97016f5bc660773982cb834c9638b`。未带入未跟踪的 .openidea/ 或 V.3 文档。冻结安装及 `pnpm run check:release:home` 均退出 0，422/422，跳过 0。这个结果只适用于该提交。
+- 17:23–17:24 生产资源、部署版本、100% 流量、绑定、域名、Cron、限流、两队列及旧站资源与原基线一致。Worker 预览及 workers.dev 关闭。正式预检 3 报告、2 版本、4 寄语，0 错误。正式就绪检查返回 `MIGRATION_REQUIRED`，登记至 0005，待补 0006、0007。删除中和退役均为零，两个队列积压均为零。17:32 另一次只读比对含 4 统计任务、3 统计回执、4 意图、4 寄语任务。关联字段仅在内存求整体摘要，未保存私人记录。当前和 24 小时前书签可查，实际演练所需恢复点落在可用时间范围内。数据库可用历史受建库时间限制，未据此推断套餐期限。[D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)
+- 17:26 隔离 D1 应用 0000–0005，记录书签，删除一份合成报告并验证退役。实际恢复至删除前的书签后，报告重新出现。依照独立保留的删除决定重新删除，验证报告 0、退役 1。17:27 用现有受保护迁移逻辑仅补 0006、0007，核验 `DATABASE_READY`。开启数据库阻写后 `DATABASE_READY_WRITES_BLOCKED`，合成重建被拒绝，解除后再次 `DATABASE_READY`。验证了当前授权对隔离资源的恢复能力，未在生产试恢复。
+- 17:28–17:30 测试 Worker 关闭 workers.dev 和预览，不配置公网路由。两个独立队列先暂停投递，再各发一条合成探针。积压依次为 1/1、0/1、0/0，主队列、DLQ 各消费一次，无清空或人工重投。[暂停投递时仍应核对消息期限](https://developers.cloudflare.com/queues/configuration/pause-purge/)。
+- 17:33:25 测试 Cron 首次记账。17:33:28 清空后至 17:39:16 又观察到 6 次执行，随后 144 秒无变化且计划为空。17:41:43 重新启用，17:48:10 观测到第 8 次执行，随后再次停用。这里使用每分钟的隔离触发器，时间为轮询观测值，不能推断生产 10 分钟计划的具体延迟。
+- 17:48–17:49 复用同一组临时资源。用 0005 测试夹具生成合成统计和寄语，移除统计消息的 type 以回放旧协议。暂停两队列并放入旧消息，在同一无公网 Worker 重新发布候选 Consumer 测试适配器。只绑定测试 D1，适配器在内存将测试 DLQ 名称对应到候选的死信分支。部署后控制面仍为两队列暂停、各积压 1、Cron 列表为空。恢复主队列后实际统计任务 ready，当前版本存在且摘要匹配。寄语 received，关联版本 1。恢复 DLQ 后重复旧回执未覆盖已保存统计，寄语仍为 1，既有退役仍为 1。两个队列均回到 0。这是针对消息处理的隔离验证，未执行生产用户流程或人为触发自动死信转移。
+- 17:49:54–17:50:18 仅清理本次临时消费者、测试 Worker、两个测试队列及测试 D1。按唯一名称与绑定复查，4 个资源均已不存在。未修改正式绑定、队列或调度。
+- 17:50–17:51 再次复核生产。仍是第 3 节旧版本承接 100%，Skill 2.1.0、Collector 1.2.0，Cron 每 10 分钟，两队列积压均为 0。正式预检仍为 0 异常，就绪检查仍为 MIGRATION_REQUIRED。17:32 与 17:51 的 7 张业务表所选字段摘要完全一致。两次观测均未停写，不能代替窗口内的最终对账。
+- Wrangler 凭据读 WAF 仍为 403。Chrome 只读确认 codetoken.cloud 安全规则页可见，自定义规则 0/5，创建入口可用。未测试保存权限，未更改任何规则。[自定义规则操作](https://developers.cloudflare.com/waf/custom-rules/create-dashboard/)
+- 17:35 生产 [Worker 聚合指标](https://developers.cloudflare.com/analytics/graphql-api/tutorials/querying-workers-metrics/) 查询可用。前 20 分钟 fetch 7 次、Cron 2 次，错误均为 0。此前 Chrome 已验证真实登录态可打开管理面板。双真实账号测试按用户指示暂缓，不标记通过。完整新版本交互和受控生产报告测试留待 V.3。
+
+### 发现的切换问题
+
+1. 17:34 匿名 GET 对照。旧站首页指向 `/report/2026`，该地址 200，Walter 地址 404。提交副本首页指向 `/report/WalterAIBuilder`，该地址 200，原示例 404。两边带 task 查询的年份页均为 200，只验证了页面入口。候选引用的是合成示例，未上传或公开 Walter 真实数据。原因见 `app/constants/featured-report.ts`、`app/pages/report/[year].vue` 及 `scripts/home/nuxt.config.ts`。当前门禁跟随候选常量，无法检测旧入口丢失。
+2. `scripts/home/check-release.mjs` 打包复制原配置中的 Cron。若发布时重装定时器，可能早于冒烟恢复写入。17:33:28 隔离 Cron 配置已为空，17:34:30 仍观察到执行数从 1 变成 2。实际停写需覆盖[最长 15 分钟的 Cron 传播时间](https://developers.cloudflare.com/workers/configuration/cron-triggers/)，再核对触发记录、在途完成、发送租约与连续稳定快照。
+
+### 操作分工与准入顺序
+
+| 阶段 | Codex 可执行 | 用户需要做的事 |
+| --- | --- | --- |
+| 候选 | 在独立副本验证旧 Demo、私人入口、发布时定时器及整套工程门禁，生成精确清单 | 确认原候选之外的最小修正及快照。无需提供密钥 |
+| 窗口 | 复查目标与绑定，提交明确范围和时长。获准后通过 Chrome 临时封锁写入口，确认跨入口生效 | 在证据齐备后另行批准窗口及规则启停，保持旁路停写，必要时本人完成 Cloudflare 身份验证 |
+| 停写 | 两个队列分别暂停投递，停止 Cron，核对传播、在途、重试、积压及稳定快照。保存受限最终书签和删除对账记录 | 如发现并行操作，立即告知并暂停切换 |
+| 迁移 | 仅在证据齐备后设置局部停写声明，重跑远端预检和就绪检查，使用 `pnpm run db:migrate:home` 只补缺失版本 | 生产 D1 恢复不在迁移授权内，若需恢复另行确认 |
+| 发布 | 核对历史及 `DATABASE_READY`，只用 `pnpm run deploy:home`。同一作业验证及发布，复核暂停、流量和绑定，执行生产技能摘要、缓存、页面、登录入口及匿名 401 冒烟 | 任何门禁失败均保持维护，不授权旧 Worker 重新接管写入 |
+| 解封 | 仅在新版冒烟通过后依次恢复主队列、DLQ，对账后恢复 Cron，核验成功触发再撤除维护规则并清除停写声明 | 确认维护结束后再恢复人工操作。V.3 测试、真实统计上传及公开授权均独立处理 |
+
+维护规则应优先于可能跳过安全规则的配置，动作 Block，仅匹配目标主机的非 GET/HEAD 请求。拟用表达式为 `(http.host eq "wrapped.codetoken.cloud" and http.request.method ne "GET" and http.request.method ne "HEAD")`。先检查备用路由、预览地址及内部写入，再以无凭证、无有效正文请求核对创建、重签、取消、统计及寄语提交和删除均在边缘阻断。结合规则命中与 Worker 指标区分边缘拒绝和应用层拒绝。若任何路径可绕过、控制台拒绝保存、后端未静止或授权过期，禁止迁移。回滚或无法确认读取安全时另行关闭私人读取。不得将提交身份声明或观察到瞬时零积压作为实际停写证明。
+
+**当前结论为 BLOCKED — MIGRATION OR DEPLOYMENT NOT AUTHORIZED / NOT READY。** 隔离演练已完成，候选示例兼容性和发布时 Cron 配置仍待处理。确认最小调整后重新验收并冻结。维护授权尚未取得，预计需预留约 60 分钟，取决于实际传播和检查结果。当前不启动维护，未设置停写声明，未产生最终生产恢复点。
+
+---
+
+## 首次暂停记录（历史快照）
 
 记录时间为 UTC，2026-12-24 16:24–16:30（北京时间 12 月 25 日 00:24–00:30）。本报告记录执行到暂停时的状态。
 

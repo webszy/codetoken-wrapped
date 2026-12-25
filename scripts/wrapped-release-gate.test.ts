@@ -235,3 +235,65 @@ test('read-only rollback CLI requires a verified active fence even with a freeze
   assert.equal(broken.status, 1)
   assert.match(broken.stderr, /SCHEMA_MISMATCH/)
 })
+
+test('maintenance publish requires the actual D1 fence and leaves it set through smoke', async (t) => {
+  const { changeFence } = await import('./home/maintenance.mjs')
+  const db = await history(8, 'varied')
+  t.after(() => db.close())
+  const read = connect(db)
+  const quiet = () => {}
+  let published = 0
+  const release = (maintenance = true) => guardedDeployment({
+    maintenance, checkTarget: quiet, read, verifyBuild: () => 'same-package',
+    publish: (file: string) => { assert.equal(file, 'same-package'); published++ },
+  }, quiet)
+  const write = ({ sql, params }: { sql: string, params: number[] }) => [
+    { success: true, meta: { changes: 1 }, results: read(sql, params) },
+  ]
+  upgrade(db, 4, 6)
+  await assert.rejects(release(), /MIGRATION_REQUIRED/)
+  upgrade(db, 6, 7)
+  await assert.rejects(release(), /MIGRATION_REQUIRED/)
+  upgrade(db, 7, 8)
+  await assert.rejects(release(), /WRITE_FENCE_REQUIRED/)
+  await changeFence('lock', read, quiet, write, quiet)
+  await assert.rejects(release(false), /Maintenance window required/)
+  db.exec("BEGIN; DROP TRIGGER fence_reports_update")
+  await assert.rejects(release(), /SCHEMA_MISMATCH/)
+  db.exec('ROLLBACK')
+  assert.equal(published, 0)
+  await release()
+  assert.equal(published, 1)
+  await assert.rejects(changeFence('unlock', read, () => { throw Error('wrong version') }, write, quiet))
+  assert.equal(await readiness(read, quiet), true)
+  await changeFence('unlock', read, quiet, write, quiet)
+  assert.equal(await readiness(read, quiet), false)
+})
+
+test('maintenance requires all traffic on the expected version, matching bindings and both paused queues', async () => {
+  const { verifyPaused } = await import('./home/maintenance.mjs')
+  const config = JSON.parse(readFileSync('wrangler.home.jsonc', 'utf8'))
+  const queues = config.queues.consumers.map(({ queue }: { queue: string }, i: number) => ({
+    queue_name: queue, queue_id: String(i).repeat(32), settings: { delivery_paused: true }, consumers: [{ script: config.name }],
+  }))
+  const schedules: string[] = []
+  const get = (path: string) => {
+    if (path.endsWith('/deployments')) return { deployments: [{ versions: [{ version_id: 'v2', percentage: 100 }] }] }
+    if (path.endsWith('/settings')) return { bindings: [
+      { type: 'd1', name: 'WRAPPED_DB', id: config.d1_databases[0].database_id },
+      { type: 'queue', name: 'REPORT_QUEUE', queue_name: queues[0].queue_name },
+    ] }
+    if (path.endsWith('/schedules')) return { schedules }
+    if (path.startsWith('/queues?')) return queues
+    return queues.find((q: { queue_id: string }) => path.endsWith(q.queue_id))
+  }
+  await verifyPaused(get, 'v2')
+  await assert.rejects(verifyPaused(get, 'old'))
+  for (const q of queues) {
+    q.settings.delivery_paused = false
+    await assert.rejects(verifyPaused(get, 'v2'))
+    q.settings.delivery_paused = true
+  }
+  schedules.push('*/10 * * * *')
+  await assert.rejects(verifyPaused(get, 'v2'))
+})

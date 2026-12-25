@@ -66,6 +66,7 @@ export async function readiness(read, log = console.log, requireFence = false) {
   if (requireFence && !blocked) throw new Error('WRITE_FENCE_REQUIRED')
   // Deploying a verified forward fix while fenced is safe. Never unlock D1 here.
   log(blocked ? 'DATABASE_READY_WRITES_BLOCKED' : 'DATABASE_READY')
+  return blocked
 }
 
 // Only for databases which have never run 0004. Move exactly one existing

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { useAuth, useUser } from '@clerk/nuxt/composables'
-import { creatorXUsername } from '~/constants/creator-projects'
 import { resolveReportYear } from '~/constants/featured-report'
 import { useEnvelopeTask } from '~/composables/useEnvelopeTask'
 import { reportProfile, usePersonalReport } from '~/composables/usePersonalReport'
@@ -11,11 +10,7 @@ import type { LetterEdition } from '~/utils/report/letter-book'
 definePageMeta({
   layout: 'wrapped',
   key: route => Object.hasOwn(route.query, 'task') || Object.hasOwn(route.query, 'version') ? route.fullPath.split('#')[0]! : route.path,
-  validate: (route) => {
-    const personal = Object.hasOwn(route.query, 'task') || Object.hasOwn(route.query, 'version')
-    if (route.params.year === creatorXUsername) return !personal
-    return personal && resolveReportYear(route.params.year) !== undefined
-  },
+  validate: route => resolveReportYear(route.params.year) === 2026,
 })
 
 const route = useRoute()

@@ -174,7 +174,7 @@ onBeforeUnmount(() => {
             data-reveal
           >
             <UIcon name="i-lucide-sparkles" class="size-[18px] shrink-0 text-secondary-300" aria-hidden="true" />
-            Explore @WalterAIBuilder’s Wrapped
+            View CodeToken's {{ reportYear }} Wrapped
             <UIcon name="i-lucide-arrow-up-right" class="report-arrow size-4 shrink-0" aria-hidden="true" />
           </a>
         </div>

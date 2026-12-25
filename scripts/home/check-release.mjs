@@ -1,7 +1,9 @@
 // Smoke-test a freshly built release with the pinned CLI and throwaway local bindings.
 import { execFile, spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { checkWindow } from './maintenance.mjs'
 import { once } from 'node:events'
-import { cp, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { guardedDeployment } from './release-gate.mjs'
@@ -33,6 +35,21 @@ async function command(args, env = localEnv) {
   if (code !== 0) throw new Error('Release command failed')
 }
 
+async function fingerprint() {
+  const hash = bytes => createHash('sha256').update(bytes).digest('hex')
+  const directory = join(temp, 'assets')
+  const files = (await readdir(directory, { recursive: true, withFileTypes: true })).filter(f => f.isFile())
+  const manifest = []
+  for (const file of files) {
+    const path = join(file.parentPath, file.name)
+    manifest.push(hash(await readFile(path)) + '  ' + path.slice(directory.length + 1))
+  }
+  return JSON.stringify({
+    worker: hash(await readFile(join(temp, 'code/worker.mjs'))),
+    assets: hash(manifest.sort().join('\n')), config: hash(await readFile(packaged)),
+  })
+}
+
 async function verifyBuild() {
   // Do not pass the production credentials to Nuxt, tests or local Wrangler.
   await command()
@@ -51,11 +68,15 @@ async function verifyBuild() {
   await copyFile(join(out, 'worker.js'), join(temp, 'code/worker.mjs'))
   await cp('dist/home', join(temp, 'assets'), { recursive: true })
   await writeFile(packaged, JSON.stringify({
-    ...config, main: './code/worker.mjs', base_dir: './code', assets: { ...config.assets, directory: './assets' },
+    // Restore the canonical schedule separately after smoke and ordered queue recovery.
+    ...config, triggers: { crons: [] }, main: './code/worker.mjs', base_dir: './code', assets: { ...config.assets, directory: './assets' },
   }))
   await command([cli, 'deploy', '--dry-run', '--no-bundle', '--config', packaged])
+  const digest = await fingerprint()
   await smoke()
-  return packaged
+  if (await fingerprint() !== digest) throw new Error('Artifact changed')
+  console.log('Verified SHA-256', digest)
+  return digest
 }
 
 let worker
@@ -93,15 +114,19 @@ async function smoke() {
 try {
   if (deploy) {
     await guardedDeployment({
-      checkTarget, verifyBuild, read: remoteReader(),
-      publish: file => command([cli, 'deploy', '--no-bundle', '--config', file], process.env),
+      checkTarget, verifyBuild, read: remoteReader(), maintenance: true,
+      async publish(digest) {
+        await checkWindow()
+        if (await fingerprint() !== digest) throw new Error('Artifact changed')
+        await command([cli, 'deploy', '--no-bundle', '--config', packaged], process.env)
+      },
     })
   }
   else await verifyBuild()
 }
 catch (error) {
   const reasons = ['MIGRATION_REQUIRED', 'INVALID_HISTORY', 'INVALID_HOME_CONTROL', 'SCHEMA_MISMATCH',
-    'TARGET_MISMATCH', 'INVALID_JOURNAL', 'Maintenance window required', 'Local Wrangler startup timed out',
+    'TARGET_MISMATCH', 'WRITE_FENCE_REQUIRED', 'Artifact changed', 'INVALID_JOURNAL', 'Maintenance window required', 'Local Wrangler startup timed out',
     'Local Wrangler exited before startup', 'Config changed', 'Release command failed']
   console.error('WRAPPED_RELEASE_BLOCKED', reasons.includes(error.message) ? error.message : 'Check verification output')
   process.exitCode = 1

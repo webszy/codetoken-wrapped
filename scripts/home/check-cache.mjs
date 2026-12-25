@@ -39,6 +39,18 @@ for (const path of assets) {
 console.log('Verified headers and bytes for', paths.length - 1, 'versioned assets, latest.json and', assets.length - paths.length, 'stable assets')
 
 const id = crypto.randomUUID()
+assert.equal(featuredReportUrl, '/report/2026')
+for (const path of ['/report/WalterAIBuilder', '/report/WalterAIBuilder?task=' + id, '/report/' + id]) {
+  await (await request(path, 404)).body?.cancel()
+}
+for (const query of ['', '?task=' + id, '?task=', '?task=invalid', '?version=1', '?task=' + id + '&version=bad']) {
+  const response = await request('/report/2026' + query, 200)
+  const html = await response.text()
+  assert.equal(html.includes('noindex, nofollow'), !!query, query)
+  assert.equal(html.includes('CODEX ✦ YEAR IN REVIEW'), !query, query)
+  assert.equal(html.includes('AI CODING ✦ YEAR IN REVIEW'), !!query, query)
+}
+console.log('Verified 2026 Demo, private and invalid task links, unpublished and unknown identifiers')
 const pages = ['/', '/privacy', '/terms', featuredReportUrl, `/report/${reportYear}?task=${id}`]
 for (const path of pages) {
   const response = await request(path, 200)
