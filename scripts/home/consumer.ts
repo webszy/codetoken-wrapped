@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { combinedId, saveBundledLetter } from './letters/bundled.ts'
+import { parseLetter } from './letters/content.ts'
 import { processLetter, failLetter } from './letters/consumer.ts'
 import { deadQueue } from './recovery.ts'
 import { utf8Bytes } from '../../shared/wrapped/size.ts'
@@ -12,6 +14,8 @@ const receiptFields = {
 const envelope = z.union([
   // Stage 06.3 deliveries may still be in flight without a discriminator.
   z.strictObject({ ...receiptFields, type: z.literal('report_submission').optional(), report: z.unknown() }),
+  z.strictObject({ ...receiptFields, messageId: z.string().regex(/^[0-9a-f]{64}$/),
+    type: z.literal('report_submission'), report: z.unknown(), letter: z.unknown() }),
   z.strictObject({ ...receiptFields, type: z.literal('letter_submission'), letter: z.unknown() }),
 ])
 
@@ -31,6 +35,10 @@ async function processOne(db: D1Database, msg: Receipt & { report: unknown }) {
     throw new Error('UNKNOWN_MESSAGE')
   }
   if (saved.deleting) return
+  const letter = 'letter' in msg ? parseLetter(msg.letter) : null
+  if (messageId.length === 64 && (!letter || letter.agent !== saved.agent || await combinedId(taskId, letter) !== messageId)) {
+    throw new Error('INVALID_BUNDLED_LETTER')
+  }
   // A committed historical receipt can be acknowledged without reevaluating its old scope.
   if (saved.status === 'ready' || saved.status === 'expired') {
     if (!await matchesReceipt(msg.report, digest)) throw new Error('INVALID_MESSAGE')
@@ -68,6 +76,7 @@ async function processOne(db: D1Database, msg: Receipt & { report: unknown }) {
           SELECT prior.sequence FROM report_intents prior JOIN report_submissions existing
             ON existing.task_id=prior.task_id WHERE existing.report_id=reports.id AND existing.version=reports.current_version)))`)
       .bind(version, reportId, taskId, version),
+    ...letter ? await saveBundledLetter(db, msg, letter) : [],
     db.prepare(`UPDATE report_tasks SET status='ready', recovery_message_id=NULL, updated_at=unixepoch()
       WHERE id=? AND status='processing'
       AND EXISTS (SELECT 1 FROM report_submissions WHERE version=? AND report_json IS NOT NULL)
@@ -77,8 +86,8 @@ async function processOne(db: D1Database, msg: Receipt & { report: unknown }) {
       .bind(taskId, version, reportId, taskId),
     db.prepare('SELECT status FROM report_tasks WHERE id=?').bind(taskId),
   ])
-  if (results[3]?.results[0]?.status === 'expired') return
-  if (results[3]?.results[0]?.status !== 'ready') throw new Error('NOT_PERSISTED')
+  if (results.at(-1)?.results[0]?.status === 'expired') return
+  if (results.at(-1)?.results[0]?.status !== 'ready') throw new Error('NOT_PERSISTED')
 }
 
 async function markFailed(db: D1Database, msg: Receipt) {
