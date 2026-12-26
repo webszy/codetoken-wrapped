@@ -18,9 +18,10 @@ try {
         const source = document.querySelector('.aster-rain')
         if (!window.plate) {
           window.plate = document.createElement('canvas')
-          plate.width = source.width
-          plate.height = source.height
+          window.plate.width = source.width
+          window.plate.height = source.height
         }
+        const plate = window.plate
         // Preserve both desktop keyword lanes for the portrait crop.
         const ctx = plate.getContext('2d', { alpha: false })
         const speed = f < rate ? 1 + 2 * (1 - f / rate) ** 2 : 1
