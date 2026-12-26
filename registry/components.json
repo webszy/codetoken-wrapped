@@ -158,7 +158,7 @@
       "name": "MarketingLegalLinks",
       "slug": "marketing-legal-links",
       "category": "marketing",
-      "purpose": "隐私政策和使用条款链接，桌面端固定在右下角，移动端固定在底部横条中。",
+      "purpose": "隐私政策、使用条款和 Cookie 统计设置，桌面端固定在右下角，移动端固定在底部横条中。",
       "source": "app/components/marketing/LegalLinks.vue",
       "docs": "docs/design-system/marketing-legal-links.md",
       "props": [],

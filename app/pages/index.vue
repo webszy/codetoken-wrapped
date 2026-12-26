@@ -202,7 +202,23 @@ onBeforeUnmount(() => {
   .wrapped-home {
     /* Leave an 8px gap above the fixed 40px legal bar. */
     --bottom-inset: calc(48px + env(safe-area-inset-bottom));
+    --footer-offset: var(--bottom-inset);
   }
+
+  /* On phones the dock sits above both the prompt and the legal bar. */
+  .wrapped-home:has([data-cookie-prompt]) .aster-section {
+    --bottom-inset: calc(var(--footer-offset) + 120px);
+  }
+  .wrapped-home:has([data-cookie-prompt]) .prompt-actions { padding-top: 16px; }
+  .wrapped-home:has([data-cookie-prompt]) .featured-report { margin-top: 14px; }
+}
+
+@media (768px <= width < 1180px) {
+  /* Keep the dock beside the legal links, with the prompt on its own row. */
+  .wrapped-home:has([data-cookie-prompt]) .aster-content::after {
+    min-height: calc(176px + var(--bottom-inset));
+  }
+  .wrapped-home [data-cookie-prompt] { position: absolute; }
 }
 
 .aster-section {

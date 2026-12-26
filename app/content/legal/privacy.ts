@@ -5,7 +5,7 @@ export const privacyPolicy: LegalDocument = {
   path: '/privacy',
   description: 'Learn how CodeToken Wrapped processes your AI coding statistics locally, protects your privacy, and gives you control over your annual reports and AI-generated letters.',
   introduction: 'This policy explains what happens on your device, what CodeToken Wrapped receives, and how we handle the information you share when creating your AI coding annual report.',
-  updated: '2026-12-25',
+  updated: '2026-12-26',
   promises: [
     'Your usage statistics are calculated locally.',
     'Our collector does not upload raw conversations or source code.',
@@ -91,8 +91,9 @@ export const privacyPolicy: LegalDocument = {
         { heading: 'Essential cookies' },
         'The website and Clerk use essential cookies or equivalent session technologies for authentication, session management, security and basic site functions.',
         { heading: 'Website analytics' },
-        'The site loads Google Analytics 4 to measure page visits and understand how users reach and use the site. Analytics cookies are separate from the essential cookies used to run the service. Analytics may process general location, browser and device information. The site sends page titles and URL paths and strips query strings and fragments from the page and referrer URLs it sends explicitly. That filtering leaves the path itself, which can contain identifiers. Advertising personalization and Google signals are disabled in the site’s configuration.',
-        'We do not deliberately send report contents, token counts, letter text, email addresses, account identifiers, submission credentials or original prompts to Analytics. Before enabling dedicated events for report generation, sharing or downloads, we would limit them to general interaction data and exclude report identifiers and private report URLs. The site does not currently provide a cookie settings panel.',
+        'Google Analytics 4 is optional. If you choose Allow, we use analytics cookies to measure visits and actions such as copying a prompt, creating a report, sharing it or downloading it. Analytics may process your approximate location, browser and device information. We disable advertising personalization and Google signals.',
+        'We use standard page names and replace personal report paths with generic paths. We do not deliberately send report contents, token counts, letter text, email addresses, account or report identifiers, submission credentials or original prompts to Analytics.',
+        'Choose Allow or Decline on the homepage. We remember your choice in this browser’s local storage when available. You can change it under Cookie settings on the homepage or legal pages. Choosing Decline stops analytics and clears this site’s Google Analytics cookies. Essential cookies still work. We also respect Do Not Track and Global Privacy Control.',
       ],
     },
     {

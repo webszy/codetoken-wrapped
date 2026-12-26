@@ -156,7 +156,7 @@ pnpm run db:readiness:home --remote
 - `/pricing` 通用定价；支付完成后回到 `/pricing?order=...`，从服务端轮询订单状态。
 - Clerk 会话鉴权、D1 本地用户同步、安全登录返回地址。Clerk 控制台中配置的 OAuth/邮箱登录方式由 Clerk 组件承载。
 - Creem 一次性购买、商品价格校验、幂等订单、HMAC webhook 验签、原子发放额度、退款按比例回收、争议记录。
-- GA4 已接入 `G-TL5QEKV3ZP`，首次页面就绪及 Nuxt 页面切换后上报 pageview；地址中的查询参数和 hash 不参与上报。
+- GA4 使用 `G-TL5QEKV3ZP`，访客允许统计后才加载。首页和协议页底部的 Cookie settings 可随时修改选择。
 - D1 + Drizzle 初始迁移和离线可展示的页面。
 
 已移除搜索、报告/PDF、R2、Queues、匿名免费额度、OpenWebNinja、Turnstile、Meta Pixel/CAPI、客服、通知中心及原站品牌资源。未引用的 Element Plus 等依赖也已清理。
@@ -224,7 +224,7 @@ D1 用户通过受保护 API 中的 `ensureLocalUser` 按需同步；`/api/me` �
 
 ## GA4 和站点信息
 
-GA4 ID `G-TL5QEKV3ZP` 直接写在 `app/plugins/analytics.client.ts`，不需要 `.env` 或 Worker vars。插件在首次页面就绪和 Nuxt 页面切换完成后发送一次 `page_view`，同一路径的查询参数或 hash 变化不重复计数。页面地址和引荐地址均去掉查询参数及 hash，标题取自更新后的页面；Google Signals 和广告个性化已关闭。
+生产 GA4 ID `G-TL5QEKV3ZP` 由 `wrangler.jsonc` 中的 `NUXT_PUBLIC_GA_MEASUREMENT_ID` 提供。首页的 Cookie settings 将 Allow 或 Decline 保存在当前浏览器的 localStorage。未选择、拒绝、启用 DNT 或 GPC 时均不加载 GA。撤回会停用统计并清除本站的 GA Cookie。授权后插件上报当前页的 `page_view`，使用固定页面标题和脱敏路径，不补发授权前的操作。Google Signals 和广告个性化已关闭。
 
 为避免与手动上报重复，在 GA4「管理 → 数据流 → Web 数据流 → 增强型衡量 → 页面浏览 → 显示高级设置」中关闭“基于浏览器历史事件的页面变化”。上线后可通过 GA4 实时报告检查访问。
 

@@ -6,4 +6,6 @@
 <MarketingLegalLinks />
 ```
 
-Loading、Empty、Error 不适用于静态导航。
+首页首次访问会显示可关闭的 Analytics cookies 提示。Allow 和 Decline 会记住当前浏览器的选择，关闭不代表授权。首页、隐私政策和使用条款页均可通过 Cookie settings 重新选择。浏览器启用 Do Not Track 或 Global Privacy Control 时不主动提示，也不启用统计。
+
+Loading、Empty、Error 不适用于此导航。

@@ -2,12 +2,48 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { effectScope, ref } from 'vue'
 import { usePromptTask } from '../app/composables/usePromptTask.ts'
+import { analyticsConsentKey, readAnalyticsConsent, saveAnalyticsConsent } from '../app/utils/analytics/consent.ts'
 import { campaignFields, eligible, pageFields, referrer } from '../app/utils/analytics/pages.ts'
 import { connectAnalytics, observeTask, promptParams, track } from '../app/utils/analytics/events.ts'
 import { products } from '../shared/wrapped/products.ts'
 
 const site = 'https://wrapped.codetoken.cloud'
 const testId = 'G-TEST091ABC'
+
+test('analytics requires an explicit choice and clears only this tag’s cookies on withdrawal', (t) => {
+  const values = new Map<string, string>()
+  const cookies: string[] = []
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+  }
+  for (const [key, value] of Object.entries({
+    localStorage: storage,
+    document: { set cookie(cookie: string) { cookies.push(cookie) } },
+  })) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { configurable: true, value })
+    t.after(() => {
+      if (original) Object.defineProperty(globalThis, key, original)
+      else Reflect.deleteProperty(globalThis, key)
+    })
+  }
+
+  assert.equal(readAnalyticsConsent(), null)
+  values.set(analyticsConsentKey, 'unknown')
+  assert.equal(readAnalyticsConsent(), null)
+  saveAnalyticsConsent(true, testId)
+  assert.equal(readAnalyticsConsent(), true)
+  assert.deepEqual(cookies, [])
+  saveAnalyticsConsent(false, testId)
+  assert.equal(readAnalyticsConsent(), false)
+  assert.deepEqual(cookies.map(value => value.split('=')[0]), ['_ga', '_ga_TEST091ABC'])
+  assert.ok(cookies.every(value => value.includes('Max-Age=0')))
+
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('blocked') } })
+  assert.equal(readAnalyticsConsent(), null)
+  assert.doesNotThrow(() => saveAnalyticsConsent(false, testId))
+})
 
 test('T01, T02, T21: require an ID, explicit local debug and a non-preview client', () => {
   for (const bad of ['', 'G-', 'G-ABC?email=x', 'G-TEST\n', 'UA-1234']) assert.equal(eligible(bad, true, false, 'Chrome'), false)

@@ -50,7 +50,7 @@ export default defineNuxtConfig({
       icons: [
         'lucide:x', 'lucide:lock-keyhole', 'lucide:sparkles', 'lucide:arrow-up-right', 'lucide:chevron-down',
         'lucide:eye', 'lucide:heart', 'lucide:share-2', 'lucide:link-2-off', 'lucide:loader-circle', 'lucide:circle-alert', 'lucide:check',
-        'lucide:shield-check', 'lucide:messages-square', 'lucide:file-code-2', 'lucide:key-round',
+        'lucide:shield-check', 'lucide:cookie', 'lucide:messages-square', 'lucide:file-code-2', 'lucide:key-round',
         'lucide:laptop', 'lucide:lock', 'lucide:chart-column',
       ],
     },

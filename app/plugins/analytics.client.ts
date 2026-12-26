@@ -1,3 +1,4 @@
+import { analyticsConsentKey, privacySignal, readAnalyticsConsent } from '~/utils/analytics/consent'
 import { connectAnalytics, track } from '~/utils/analytics/events'
 import { eligible, pageFields, referrer } from '~/utils/analytics/pages'
 
@@ -5,11 +6,21 @@ type TagWindow = Window & { dataLayer?: unknown[] }
 
 export default defineNuxtPlugin((app) => {
   if (/^\/admin(\/|$)/i.test(location.pathname)) return
+  // A report can open in a new tab without mounting the homepage controls.
+  const consent = useState<boolean | null>(analyticsConsentKey, () => null)
+  const restore = () => { consent.value = readAnalyticsConsent() }
+  restore()
+  window.addEventListener('storage', (event) => {
+    if (event.key === analyticsConsentKey || event.key === null) restore()
+  })
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) restore()
+  })
+
   const { gaMeasurementId: id, gaDebug, gaAppVersion } = useRuntimeConfig().public
   const debug = String(gaDebug) === 'true'
   const local = import.meta.dev || import.meta.test || navigator.webdriver || location.hostname !== 'wrapped.codetoken.cloud'
   if (!eligible(id, debug, local, navigator.userAgent)) return
-  const consent = useState('wrapped-analytics-consent', () => false)
   const owner = useState<string | null | undefined>('wrapped-prompt-owner')
   const { isOpen } = useLoginModal()
   const reports = useState('wrapped-reports-open', () => false)
@@ -19,8 +30,7 @@ export default defineNuxtPlugin((app) => {
   const disabled = `ga-disable-${id}` as const
   if (Reflect.get(target, disabled) === true) return
   const version = /^\d{1,4}(\.\d{1,4}){1,2}$/.test(gaAppVersion) ? String(gaAppVersion) : undefined
-  const permitted = () => consent.value === true && navigator.doNotTrack !== '1'
-    && !('globalPrivacyControl' in navigator && navigator.globalPrivacyControl)
+  const permitted = () => consent.value === true && !privacySignal()
   const visible = () => !document.hidden && !('prerendering' in document && document.prerendering)
   let mounted = false
   let active = false
@@ -124,6 +134,8 @@ export default defineNuxtPlugin((app) => {
           tag('consent', 'default', {
             analytics_storage: 'granted', ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied',
           })
+          // The Google tag can emit a page_view on 'js', before it processes 'config'.
+          tag('set', { send_page_view: false })
           tag('js', new Date())
           const initial = pageFields(new URL(location.href), previous)
           tag('set', { page_location: initial.page_location, page_title: initial.page_title, page_referrer: previous })
