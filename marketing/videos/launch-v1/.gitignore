@@ -1,0 +1,7 @@
+node_modules/
+recordings/
+previews/
+output/
+*.dat
+*.latents
+.DS_Store

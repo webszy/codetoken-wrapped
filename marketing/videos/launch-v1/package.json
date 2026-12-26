@@ -1,0 +1,22 @@
+{
+  "private": true,
+  "name": "codetoken-wrapped-launch-v1",
+  "type": "module",
+  "scripts": {
+    "capture": "node capture/record.mjs",
+    "preview": "node scripts/render.mjs --preview",
+    "mix": "node scripts/mix.mjs",
+    "render": "node scripts/mix.mjs && node scripts/render.mjs",
+    "verify": "node scripts/verify.mjs",
+    "playback": "node scripts/playback.mjs",
+    "preview:zh": "node scripts/render.mjs --zh --preview",
+    "render:zh": "node scripts/render.mjs --zh",
+    "verify:zh": "node scripts/verify.mjs --zh",
+    "playback:zh": "node scripts/playback.mjs --zh",
+    "carousel:zh": "node scripts/carousel.mjs --zh"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "0.1.80",
+    "playwright": "1.65.2"
+  }
+}
