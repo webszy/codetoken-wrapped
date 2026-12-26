@@ -1,6 +1,6 @@
 import { channelCode } from '../../../../shared/wrapped/distribution.ts'
 import { isShareId, officialShareId, type Engagement } from '../../../../shared/wrapped/sharing.ts'
-import { sha256 } from '../../credential.ts'
+import { accountHash, visitorHash } from '../../credential.ts'
 import { publicTarget } from './sharing.ts'
 
 export type Visitor = { userId: string } | { anonymous: string }
@@ -17,14 +17,18 @@ interface Row {
 export async function engage(db: D1Database, target: string, visitor: Visitor, action: Action, now = Date.now(), channel?: string) {
   if (target !== officialShareId && !isShareId(target)) return null
   const account = 'userId' in visitor ? visitor.userId : ''
-  const key = await sha256(JSON.stringify([target, visitor]))
+  const key = await visitorHash(target, visitor)
   const day = Math.floor(now / 86400000)
   // Resolve eligibility *inside* each statement, including the actual write.
   // The independent snapshot has no verified Clerk owner.
-  const source = target === officialShareId
+  const eligible = target === officialShareId
     ? 'SELECT ? AS target, 0 AS own'
     : `SELECT r.share_id AS target, r.clerk_user_id=? AS own ${publicTarget}`
   const args = target === officialShareId ? [target] : [account, target]
+  const source = account
+    ? `SELECT * FROM (${eligible}) WHERE NOT EXISTS (SELECT 1 FROM account_deletions WHERE owner_hash=?)`
+    : eligible
+  if (account) args.push(await accountHash(account))
   const read = db.prepare(`SELECT coalesce(e.views,0) views, coalesce(e.likes,0) likes,
       EXISTS (SELECT 1 FROM report_likes WHERE target=p.target AND visitor=?) liked,
       NOT p.own AND NOT EXISTS (SELECT 1 FROM report_views WHERE target=p.target AND visitor=? AND day=?) needsView

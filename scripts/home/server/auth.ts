@@ -1,4 +1,5 @@
 import { isShareId } from '../../../shared/wrapped/sharing'
+import { accountHash } from '../credential'
 import { clerkMiddleware } from '@clerk/nuxt/server'
 
 const authenticate = clerkMiddleware({ authorizedParties: ['https://wrapped.codetoken.cloud'] })
@@ -38,7 +39,22 @@ export default defineEventHandler(async (event) => {
     // Preserve Clerk handshake redirects. Downstream handlers must use
     // event.context.auth({ acceptsToken: 'session_token' }) for identity.
     // Clerk ships a nested copy of h3's identical event declarations.
-    return await authenticate(event as Parameters<typeof authenticate>[0])
+    const handshake = await authenticate(event as Parameters<typeof authenticate>[0])
+    if (handshake) return handshake
+    // A signed JWT can outlive its Clerk session. Only allow an authenticated
+    // retry of deletion while the durable job is pending.
+    if (/^\/(api|admin)(\/|$)/i.test(path)) {
+      const auth = event.context.auth?.({ acceptsToken: 'session_token' })
+      if (auth?.isAuthenticated && auth.userId) {
+        const db: D1Database = env.WRAPPED_DB
+        const lock = await db.prepare('SELECT clerk_user_id IS NULL AS done FROM account_deletions WHERE owner_hash=?')
+          .bind(await accountHash(auth.userId)).first<{ done: number }>()
+        if (lock && (lock.done || path !== '/api/account' || event.method !== 'DELETE')) {
+          setResponseStatus(event, 401)
+          return { success: false, data: null, code: 'UNAUTHORIZED' }
+        }
+      }
+    }
   }
   catch {
     throw createError({ statusCode: 503, statusMessage: 'Clerk authentication failed' })

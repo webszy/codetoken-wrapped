@@ -22,7 +22,7 @@ test('read-only keyset preflight handles historical All, non-current versions, l
     db.exec('PRAGMA query_only=OFF')
     if (stage === 3) apply(migrations.slice(4, 6))
     if (stage === 5) await guardedMigration(read, async (pending: typeof migrations) => {
-      assert.deepEqual(pending.map(p => p.name), ['0006_deletion_schedule.sql', '0007_home_control.sql', '0008_letter_visibility.sql', '0009_engagement.sql', '0010_business_analytics.sql'])
+      assert.deepEqual(pending.map(p => p.name), ['0006_deletion_schedule.sql', '0007_home_control.sql', '0008_letter_visibility.sql', '0009_engagement.sql', '0010_business_analytics.sql', '0011_account_deletions.sql'])
       apply(pending.slice(0, 1))
       db.exec('PRAGMA query_only=ON')
       assert.deepEqual(await preflight(read), expected)

@@ -17,6 +17,15 @@ export async function sha256(input: string) {
   return hex(new Uint8Array(bytes))
 }
 
+export function accountHash(owner: string) {
+  return sha256(JSON.stringify(['account-deletion', owner]))
+}
+
+// Keep the historical, report-scoped key identical for writes and erasure.
+export function visitorHash(target: string, visitor: { userId: string } | { anonymous: string }) {
+  return sha256(JSON.stringify([target, visitor]))
+}
+
 export function randomToken() {
   return hex(crypto.getRandomValues(new Uint8Array(32)))
 }

@@ -27,7 +27,12 @@ export default defineEventHandler(async (event) => {
     const preview = await reportPreview(id, data.report, demo ? officialDemo.nickname : undefined)
     // The query string may only assert the current content hash, never select a version.
     if (query.v !== undefined && query.v !== preview.revision) return failure(404)
-    const png = await renderPreview(preview, env.ASSETS, useRuntimeConfig(event).public.siteName)
+    const png = await renderPreview(preview, env.ASSETS, useRuntimeConfig(event).public.siteName, demo)
+    // Rendering can span a revocation or account deletion.
+    if (!demo) {
+      const current = await publicReport(env.WRAPPED_DB, id)
+      if (!current || (await reportPreview(id, current.report)).revision !== preview.revision) return failure(404)
+    }
     setResponseHeader(event, 'Content-Type', 'image/png')
     return png
   }

@@ -6,13 +6,19 @@ import { consume } from './consumer.ts'
 import { issue } from './credential.ts'
 import { upload } from './upload.ts'
 
-export async function fixture(t: TestContext, migration = 10, initial: Product | 'all' = 'codex') {
+const steps: { tag: string }[] = JSON.parse(readFileSync('scripts/home/drizzle/meta/_journal.json', 'utf8')).entries
+const latest = steps.length - 1
+
+export function applyFixtureMigrations(sql: DatabaseSync, from = 0, through = latest) {
+  for (const { tag } of steps.slice(from, through + 1)) {
+    sql.exec(readFileSync('scripts/home/drizzle/' + tag + '.sql', 'utf8'))
+  }
+}
+
+export async function fixture(t: TestContext, migration = latest, initial: Product | 'all' = 'codex') {
   const sql = new DatabaseSync(':memory:')
   t.after(() => sql.close())
-  for (const name of ['0000_report_tasks', '0001_report_upload', '0002_report_letters', '0003_reliability', '0004_single_agent_reports', '0005_report_deletion', '0006_deletion_schedule', '0007_home_control', '0008_letter_visibility', '0009_engagement', '0010_business_analytics']) {
-    if (Number(name.slice(0, 4)) > migration) break
-    sql.exec(readFileSync('scripts/home/drizzle/' + name + '.sql', 'utf8'))
-  }
+  applyFixtureMigrations(sql, 0, migration)
   const database = {
     prepare: (query: string) => ({
       bind(...args: SQLInputValue[]) {

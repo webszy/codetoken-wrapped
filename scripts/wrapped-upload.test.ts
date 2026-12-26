@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs'
 import { drizzle } from 'drizzle-orm/d1'
 import { createTask, getTask } from './home/server/services/report-tasks.ts'
 import { upload } from './home/upload.ts'
@@ -6,7 +5,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { utf8Bytes } from '../shared/wrapped/size.ts'
 import { emitReport } from './collector/output.ts'
-import { fixture } from './home/test-fixture.ts'
+import { applyFixtureMigrations, fixture } from './home/test-fixture.ts'
 import { synthetic } from './home/synthetic.ts'
 
 test('validated full-year output is compact, complete even on error and byte-counted', () => {
@@ -97,9 +96,7 @@ test('send errors and lost confirmations recover with one pinned message and no 
 test('atomic rollback, delayed retry, final failure and late version protection', async (t) => {
   const { sql, task, post, messages, status, deliver, env } = await fixture(t, 3)
   const newer = await task('all')
-  sql.exec(readFileSync('scripts/home/drizzle/0004_single_agent_reports.sql', 'utf8'))
-  sql.exec(readFileSync('scripts/home/drizzle/0005_report_deletion.sql', 'utf8'))
-  sql.exec(readFileSync('scripts/home/drizzle/0006_deletion_schedule.sql', 'utf8'))
+  applyFixtureMigrations(sql, 4)
   await post(json)
   sql.exec("CREATE TRIGGER fault BEFORE UPDATE OF current_version ON reports BEGIN SELECT RAISE(ABORT, 'temporary'); END")
   assert.deepEqual(await deliver(), ['retry30'])

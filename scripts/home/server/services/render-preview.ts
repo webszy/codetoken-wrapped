@@ -5,7 +5,9 @@ import { certificateFonts, cjkFont, levelSeals, needsCjk, stationery } from './c
 import { renderCertificate } from './preview-svg'
 
 let initialized: Promise<void> | undefined
-const images = new Map<string, Uint8Array>()
+// Worker isolates cannot invalidate one another's memory. Only keep the
+// standalone demo across requests, never a user's rendered certificate.
+let demoImage: { key: string, bytes: Uint8Array } | undefined
 const files = new Map<string, Uint8Array>()
 
 // Only the finite local asset manifest can reach this cache. Do not share
@@ -30,10 +32,9 @@ async function loadFont(file: string) {
 }
 
 // Called only after public access and the current revision have been checked.
-export async function renderPreview({ fields, revision, url }: Awaited<ReturnType<typeof reportPreview>>, assets: Fetcher, brand: string) {
+export async function renderPreview({ fields, revision, url }: Awaited<ReturnType<typeof reportPreview>>, assets: Fetcher, brand: string, demo = false) {
   const key = revision + ':' + brand
-  const cached = images.get(key)
-  if (cached) return cached
+  if (demo && demoImage?.key === key) return demoImage.bytes
   await (initialized ??= initWasm(wasm))
   const current = fields.levelId ? levelSeals[fields.levelId] : undefined
   const [paper, seal, fontBuffers] = await Promise.all([
@@ -45,7 +46,6 @@ export async function renderPreview({ fields, revision, url }: Awaited<ReturnTyp
     fontBuffers.push(await asset(cjkFont, assets, url))
   }
   const bytes = renderCertificate(fields, { paper, seal, fontBuffers, brand, domain: new URL(url).hostname })
-  if (images.size >= 8) images.delete(images.keys().next().value!)
-  images.set(key, bytes)
+  if (demo) demoImage = { key, bytes }
   return bytes
 }

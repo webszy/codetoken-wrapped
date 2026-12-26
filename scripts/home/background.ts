@@ -1,3 +1,6 @@
+import { retireViews } from './view-retention.ts'
+import { resumeAccountDeletions } from './account-deletion.ts'
+import { clerkAccount, type ClerkBindings } from './clerk-account.ts'
 import { resumeDeletions } from './report-deletion.ts'
 import { reconcile } from './reconcile.ts'
 import { consume } from './consumer.ts'
@@ -26,22 +29,15 @@ export async function queued(batch: MessageBatch<string>, env: Pick<WrappedEnv, 
 export async function expireViews(db: D1Database, now = Date.now()) {
   const cutoff = Math.floor(now / 86400000) - 1
   const window = 'SELECT rowid FROM report_views WHERE day<? ORDER BY day,rowid LIMIT 500'
-  // Both statements see exactly the same keys. A failed batch retains them
-  // for the next tick. Never re-create a retired report's distribution rows.
-  const [, deleted] = await db.batch([
-    db.prepare(`INSERT INTO distribution_daily(target,day,channel,views)
-      SELECT target,day,channel,count(*) FROM report_views
-      WHERE rowid IN (${window}) AND channel IS NOT NULL
-        AND NOT EXISTS (SELECT 1 FROM reports WHERE share_id=target AND deleting=1)
-      GROUP BY target,day,channel
-      ON CONFLICT(target,day,channel) DO UPDATE SET views=views+excluded.views`).bind(cutoff),
-    db.prepare(`DELETE FROM report_views WHERE rowid IN (${window})`).bind(cutoff),
-  ])
+  const [, deleted] = await db.batch(retireViews(db, window, cutoff))
   return deleted
 }
 
-export async function scheduled(_event: ScheduledController, env: Pick<WrappedEnv, 'WRAPPED_DB'>) {
+export async function scheduled(_event: ScheduledController, env: Pick<WrappedEnv, 'WRAPPED_DB'> & ClerkBindings) {
   if (!await canRun(env.WRAPPED_DB)) return
+  const accounts = await resumeAccountDeletions(env.WRAPPED_DB, clerkAccount(env).remove)
+    .catch(() => console.error('account_recovery_failed'))
+  if (accounts?.attempted) console.info('account_cleanup', accounts)
   const [recovery, deletions] = await Promise.all([reconcile(env.WRAPPED_DB), resumeDeletions(env.WRAPPED_DB).catch((error) => {
     const reason = error instanceof Error && error.message === 'DELETE_CURSOR_UNAVAILABLE' ? 'cursor' : 'database'
     console.error('report_cleanup_failed', { reason })

@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { guardedDeployment, packagedConfig } from './home/release-gate.mjs'
 import { guardedMigration, readiness, remoteReader, verifyTarget } from './home/migrate.mjs'
-import { history, migrations } from './home/migration-benchmark.mjs'
+import { history, migrations, snapshotReader } from './home/migration-benchmark.mjs'
 import { preflight } from './home/preflight.mjs'
 
 function connect(db: DatabaseSync) {
@@ -20,6 +20,34 @@ function upgrade(db: DatabaseSync, start: number, end: number) {
     db.prepare('INSERT INTO d1_migrations(name) VALUES (?)').run(step.name)
   }
 }
+
+test('0011 preserves V1 data, blocks new reports for pending owners and respects the maintenance fence', async (t) => {
+  const db = await history(4, 'varied')
+  t.after(() => db.close())
+  upgrade(db, 4, 11)
+  const read = connect(db)
+  const quiet = () => {}
+  await assert.rejects(readiness(read, quiet), /MIGRATION_REQUIRED/)
+  const snapshot = snapshotReader(db)
+  const before = snapshot()
+  await guardedMigration(read, (pending: typeof migrations) => {
+    assert.deepEqual(pending.map(step => step.name), ['0011_account_deletions.sql'])
+    upgrade(db, 11, migrations.length)
+  }, true, quiet)
+  assert.deepEqual(snapshot(), before)
+  assert.equal(await readiness(read, quiet), false)
+  const start = db.prepare('INSERT INTO account_deletions(owner_hash,clerk_user_id) VALUES (?,?)')
+  const create = db.prepare(`INSERT INTO reports(id,clerk_user_id,year,agent,share_id,created_at,updated_at)
+    VALUES (?, ?, 2025, 'codex', ?, 0, 0)`)
+  start.run('a'.repeat(64), 'fixture1')
+  assert.throws(() => create.run('draft', 'fixture1', 'share'), /account deleting/)
+  create.run('draft', 'unrelated', 'share')
+  assert.throws(() => db.exec("UPDATE reports SET clerk_user_id='fixture1' WHERE id='draft'"), /immutable report scope/)
+  db.exec('UPDATE home_control SET writes_blocked=1')
+  assert.throws(() => start.run('b'.repeat(64), 'fixture2'), /writes blocked/)
+  assert.throws(() => db.exec('UPDATE account_deletions SET clerk_user_id=NULL'), /writes blocked/)
+  assert.throws(() => db.exec('DELETE FROM account_deletions'), /writes blocked/)
+})
 
 test('remote CLI executes every production preflight query through a query-only D1 stand-in', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'wrapped-cli-'))
@@ -53,7 +81,7 @@ test('remote CLI executes every production preflight query through a query-only 
   assert.deepEqual(JSON.parse(result.stdout), { reports: 8, versions: 12, letters: 4, errors: {} })
   const previous = new DatabaseSync(file)
   await guardedMigration(connect(previous), (pending: typeof migrations) => {
-    assert.deepEqual(pending.map(step => step.name), ['0007_home_control.sql', '0008_letter_visibility.sql', '0009_engagement.sql', '0010_business_analytics.sql'])
+    assert.deepEqual(pending.map(step => step.name), ['0007_home_control.sql', '0008_letter_visibility.sql', '0009_engagement.sql', '0010_business_analytics.sql', '0011_account_deletions.sql'])
     upgrade(previous, 7, migrations.length)
   }, true, () => {})
   previous.close()
@@ -132,6 +160,8 @@ test('the release gate checks the deployed schema, identity, journal and data be
   upgrade(db, 7, migrations.length)
   for (const failure of ['wrongAccount', 'wrongDB', 'wrongWorker', 'offline', 'build']) await assert.rejects(release(failure))
   for (const damage of [
+    'DROP TRIGGER freeze_account_reports',
+    'DROP INDEX account_deletions_due',
     'DROP TRIGGER fence_reports_insert',
     'DROP TABLE home_control',
     'DROP INDEX reports_delete_due',

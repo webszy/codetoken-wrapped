@@ -241,3 +241,18 @@ export const analyticsCoverage = sqliteTable('analytics_coverage', {
   id: integer('id').primaryKey(),
   startedAt: integer('started_at').notNull(),
 })
+
+// Only unfinished deletions need a Clerk ID. Once cleared, due is the expiry
+// of the short-lived guard against requests carrying an old session token.
+export const accountDeletions = sqliteTable('account_deletions', {
+  ownerHash: text('owner_hash').primaryKey(),
+  clerkUserId: text('clerk_user_id').unique(),
+  cursor: text('cursor').notNull().default(''),
+  due: integer('due').notNull().default(0),
+  lease: integer('lease').notNull().default(0),
+}, t => [
+  index('account_deletions_due').on(t.due, t.ownerHash),
+  check('deletion_owner_hash', sql`length(${t.ownerHash})=64 AND ${t.ownerHash} NOT GLOB '*[^0-9a-f]*'`),
+  check('deletion_due', sql`typeof(${t.due})='integer' AND ${t.due}>=0`),
+  check('deletion_lease', sql`typeof(${t.lease})='integer' AND ${t.lease}>=0`),
+])

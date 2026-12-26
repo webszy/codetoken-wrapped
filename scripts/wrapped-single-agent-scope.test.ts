@@ -12,7 +12,7 @@ import { synthetic } from './home/synthetic.ts'
 
 for (const [count, reason] of [[2, 'missing coverage'], [8, 'reserved sources']] as const) {
   test('legacy All rejects ' + reason + ' at admission and independently at consumption', async (t) => {
-    const f = await fixture(t, 6, 'all')
+    const f = await fixture(t, undefined, 'all')
     const complete = synthetic(5, 1, false, 1)
     assert.equal((await f.post(JSON.stringify(complete))).status, 202)
     assert.deepEqual(await f.deliver(), ['ack'])

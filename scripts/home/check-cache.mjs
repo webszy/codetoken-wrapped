@@ -101,11 +101,12 @@ for (const path of pages) {
 const reads = ['/api/reports/overview', `/api/reports/${id}/sharing`, `/api/reports/${id}/versions/1`, `/api/report-tasks/${id}`]
 const writes = ['/api/report-tasks', `/api/reports/${id}/sharing`, `/api/report-tasks/${id}/reissue`, `/api/letter-tasks/${id}/reissue`,
   `/api/report-tasks/${id}/submit`, `/api/letter-tasks/${id}/submit`]
-for (const [path, method] of [...reads.map(path => [path, 'GET']), ...writes.map(path => [path, 'POST'])]) {
+const protectedRoutes = [...reads.map(path => [path, 'GET']), ...writes.map(path => [path, 'POST']), ['/api/account', 'DELETE']]
+for (const [path, method] of protectedRoutes) {
   const response = await request(path, 401, method)
   assert.equal(response.headers.get('cache-control'), 'private, no-store', path)
   const body = await response.json()
   assert.equal(body.success, false)
   assert.equal(body.data, null)
 }
-console.log('Verified private, no-store on', pages.length, 'HTML pages and', reads.length + writes.length, 'unauthenticated API responses')
+console.log('Verified private, no-store on', pages.length, 'HTML pages and', protectedRoutes.length, 'unauthenticated API responses')

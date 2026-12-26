@@ -1,9 +1,9 @@
 import { isProduct } from '../../../../shared/wrapped/products.ts'
 import { and, eq, gt, lte, sql } from 'drizzle-orm'
 import type { DrizzleD1Database } from 'drizzle-orm/d1'
-import { digest, issue } from '../../credential.ts'
+import { accountHash, digest, issue } from '../../credential.ts'
 import { recoverySeconds } from '../../recovery.ts'
-import { reports, tasks, submissions, intents } from '../database/schema.ts'
+import { reports, tasks, submissions, intents, homeControl } from '../database/schema.ts'
 
 type Task = typeof tasks.$inferSelect
 type Scope = Pick<Task, 'id' | 'clerkUserId' | 'year' | 'agent'>
@@ -50,15 +50,25 @@ export async function createTask(db: Database, clerkUserId: string, agent: Task[
 
   // Only a new UUID can receive a Create write. A duplicate may read active
   // metadata, never expire or replace an existing task. Regenerate has no INSERT into reports.
+  const timestamp = Math.floor(now.getTime() / 1000)
+  // Check in the write itself, including for a JWT issued just before Clerk deletion.
   const begin = creating
-    ? db.insert(reports).values({
-        id: target, shareId: crypto.randomUUID(), clerkUserId, year, agent, createdAt: now, updatedAt: now,
-      }).onConflictDoNothing({ target: [reports.clerkUserId, reports.year, reports.agent] })
+    ? db.insert(reports).select(db.select({
+        id: sql`${target}`.as('id'), clerkUserId: sql`${clerkUserId}`.as('clerk_user_id'),
+        year: sql`${year}`.as('year'), agent: sql`${agent}`.as('agent'), latestTaskId: sql`null`.as('latest_task_id'),
+        deleting: sql`0`.as('deleting'), deleteStarted: sql`0`.as('delete_started'), deleteDue: sql`0`.as('delete_due'),
+        deleteFailures: sql`0`.as('delete_failures'), deleteLease: sql`0`.as('delete_lease'),
+        legacyArchived: sql`0`.as('legacy_archived'), status: sql`'draft'`.as('status'),
+        isPublic: sql`0`.as('is_public'), currentVersion: sql`null`.as('current_version'),
+        shareId: sql`${crypto.randomUUID()}`.as('share_id'),
+        createdAt: sql`${timestamp}`.as('created_at'), updatedAt: sql`${timestamp}`.as('updated_at'),
+      }).from(homeControl).where(sql`id=1 AND NOT EXISTS (
+        SELECT 1 FROM account_deletions WHERE owner_hash=${await accountHash(clerkUserId)})`))
+        .onConflictDoNothing({ target: [reports.clerkUserId, reports.year, reports.agent] })
     : db.update(tasks).set({ status: 'expired', tokenHash: null, updatedAt: now }).where(and(
         activeSource, eq(tasks.status, 'awaiting_upload'), lte(tasks.expiresAt, now),
         sql`not exists (select 1 from report_submissions where task_id = report_tasks.id)`,
       ))
-  const timestamp = Math.floor(now.getTime() / 1000)
   const [, , [task]] = await db.batch([
     begin,
     db.insert(tasks).select(db.select({

@@ -67,7 +67,7 @@ export default defineNuxtConfig({
     clientBundle: {
       icons: [
         ...(icons || []), 'lucide:external-link', 'lucide:download', 'lucide:rotate-ccw',
-        'lucide:mail-open', 'lucide:play', 'lucide:pause', 'lucide:arrow-right', 'lucide:copy',
+        'lucide:mail-open', 'lucide:play', 'lucide:pause', 'lucide:arrow-right', 'lucide:copy', 'lucide:trash-2',
       ],
     },
   },

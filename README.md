@@ -10,7 +10,7 @@
 
 登录本身不会创建任务。统计凭证有效 30 分钟，仅交给可信 Agent，避免贴入日志。原始历史、代码和凭证不随统计提交，Agent 的会话、遥测和云处理由其服务商及用户设置决定。拒绝上传可继续保留本地文件，修改文件后需重新审阅。仅批准统计不会发送寄语。上传不代表同意公开。
 
-登录后在 My Wrapped 查看报告进度、当前版本和历史。删除单份报告时选中报告，依次点击 Delete、Delete Report。受理后报告立即不可访问，版本和寄语从活动存储分批移除。全部报告可逐份删除或发邮件申请。删除账号请联系 cycceme@gmail.com。已下载的文件由用户管理，备份适用既有保留政策。详见[隐私政策](https://wrapped.codetoken.cloud/privacy)和[条款](https://wrapped.codetoken.cloud/terms)。
+登录后在 My Wrapped 查看报告进度、当前版本和历史。删除单份报告时选中报告，依次点击 Delete、Delete Report。受理后报告立即不可访问，版本和寄语从活动存储分批移除。要永久删除账号、全部报告和分享链接，打开首页头像菜单底部的 Delete Account，输入大写 `DELETE` 并确认。如需重新验证，请退出后重新登录并再次确认。账号无法访问时可联系 cycceme@gmail.com。已下载的文件由用户管理，备份适用既有保留政策。详见[隐私政策](https://wrapped.codetoken.cloud/privacy)和[条款](https://wrapped.codetoken.cloud/terms)。
 
 首页 Prompt 优先使用 [Skill](https://wrapped.codetoken.cloud/skill.md) 中的官方 Collector。缺少兼容 Node 或所选格式确实不受支持时，执行 Agent 可根据[公开采集规范](https://wrapped.codetoken.cloud/collector/spec.md)和 [V1 Schema](https://wrapped.codetoken.cloud/collector/report-v1.schema.json) 用本机已有工具编写独立的只读采集程序。四项资源均须通过 SHA-256 校验，失败立即停止。采集器只生成本地 JSON。只有带任务凭证的外层 Prompt 才能在用户查看摘要并另行同意后提交统计。
 
@@ -46,7 +46,7 @@ node --test scripts/wrapped-og.test.ts scripts/wrapped-sharing.test.ts scripts/w
 
 Lv.1 和 Lv.5 火漆使用用户提供的透明 PNG，底纸和其余四枚火漆依据设计稿用 ImageGen 生成。素材保存在 [certificate](public/report/certificate/) 中。底纸没有文字和印章。每次按[映射](scripts/home/server/services/certificate-assets.ts)选取一枚透明印章，与实际测量的动态文字合成。主数字使用基于 Libre Bodoni SemiBold 的 Certificate Display 子集，单独调整了 1、3、9、B。正文使用 EB Garamond，名称使用 Cormorant Garamond Italic，常用中文回退到 Noto Serif SC。可查看[字体授权](public/report/font-licenses.txt)。
 
-`GET /api/reports/public/{shareId}/og.png?v={revision}` 只接受当前公开快照。普通报告尚未提供获准公开的用户名，图片使用 Anonymous。等级按原始 Token 数解析，显示数值复用报告格式化函数并去掉小数末尾的零。图片不含寄语、互动数或私人资料。版本摘要包含模板、尺寸、语言、分享 ID、公开字段、原始 Token 数及等级。修改素材时同步更新 [template](app/utils/report/preview.ts)。每次先检查公开权限，再查 Worker 实例内的 8 张成图缓存。停止分享或删除后本站返回 404，第三方已保存的副本可能继续显示。
+`GET /api/reports/public/{shareId}/og.png?v={revision}` 只接受当前公开快照。普通报告尚未提供获准公开的用户名，图片使用 Anonymous。等级按原始 Token 数解析，显示数值复用报告格式化函数并去掉小数末尾的零。图片不含寄语、互动数或私人资料。版本摘要包含模板、尺寸、语言、分享 ID、公开字段、原始 Token 数及等级。修改素材时同步更新 [template](app/utils/report/preview.ts)。每次先检查公开权限及当前版本。普通用户的成图只在当前请求内使用，输出前再查一次公开快照。仅独立 Demo 的成图可在 Worker 实例内复用。停止分享或删除后本站返回 404，第三方已保存的副本可能继续显示。
 
 ## 本地统计与验证
 
@@ -179,6 +179,12 @@ pnpm dev
 Wrapped 的 `pnpm build:home` 不需要密钥。生产 Worker 的[认证中间件](scripts/home/server/auth.ts)按请求读取 `NUXT_PUBLIC_CLERK_PUBLISHABLE_KEY` 和 `NUXT_CLERK_SECRET_KEY`，兼容已有的 `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` 和 `CLERK_SECRET_KEY`。仅公钥进入公开配置。缺失或格式错误会返回 503。请勿在部署时覆盖现有绑定。
 
 Clerk Production 提供 GitHub 和 Google 两种登录方式。访客可以选 Agent、预览 Prompt、查看 Skill 和 Demo。未登录点击 Copy Prompt 只获取本地采集指令。登录后主动确认复制上传或完整流程提示词时才创建或复用任务。完整 Prompt 含短期提交凭证，只应粘贴给可信的本地 Agent。拥有者接口读取 Clerk 中间件提供的 `event.context.auth({ acceptsToken: 'session_token' })`，仅在 `isAuthenticated` 为真且存在 `userId` 时接受身份。
+
+### Wrapped 账号删除
+
+`DELETE /api/account` 只接受当前 Clerk 会话的 Bearer Token、本站 Origin 和 JSON `{"confirmation":"DELETE"}`。Worker 复核登录身份后一次锁定账号和全部分享，再清理 D1、Clerk 用户与会话。只有 HTTP 200 且 `data.status` 为 `deleted` 才完成。收到 `DELETION_PENDING` 时可重试，原有十分钟 Cron 也会继续处理。保留其他用户的报告、独立 Demo 和无法关联个人的匿名汇总。该账号在其他报告和 Demo 上的点赞也会移除。
+
+发布需要先按[维护窗口](#wrapped-发布顺序)迁移 Wrapped D1 至 0011，并核实 Clerk 自带的直接删除入口已关闭。执行 `pnpm build` 后运行 `node scripts/home/check-account-worker.mjs` 可用合成账号、模拟 Clerk 网络和本地 D1 验证，无需生产凭据。更多细节见 [Stage 10.1 验收报告](docs/stage-10.1-account-deletion-report.md)。
 
 ## SaaS 模板
 

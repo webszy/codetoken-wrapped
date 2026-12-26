@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { afterEach, beforeEach, test } from 'node:test'
 import { drizzle } from 'drizzle-orm/sqlite-proxy'
 import { products } from '../shared/wrapped/products.ts'
+import { applyFixtureMigrations } from './home/test-fixture.ts'
 import { createTask, getTask, reissueToken, verifySubmissionToken } from './home/server/services/report-tasks.ts'
 
 let sqlite: DatabaseSync
@@ -14,13 +14,7 @@ const later = new Date(now.getTime() + 1800000)
 
 beforeEach(() => {
   sqlite = new DatabaseSync(':memory:')
-  sqlite.exec(readFileSync('scripts/home/drizzle/0000_report_tasks.sql', 'utf8'))
-  sqlite.exec(readFileSync('scripts/home/drizzle/0001_report_upload.sql', 'utf8'))
-  sqlite.exec(readFileSync('scripts/home/drizzle/0002_report_letters.sql', 'utf8'))
-  sqlite.exec(readFileSync('scripts/home/drizzle/0003_reliability.sql', 'utf8'))
-  sqlite.exec(readFileSync('scripts/home/drizzle/0004_single_agent_reports.sql', 'utf8'))
-  sqlite.exec(readFileSync('scripts/home/drizzle/0005_report_deletion.sql', 'utf8'))
-  sqlite.exec(readFileSync('scripts/home/drizzle/0006_deletion_schedule.sql', 'utf8'))
+  applyFixtureMigrations(sqlite)
   const query = (sql: string, params: SQLInputValue[]) => {
     const stmt = sqlite.prepare(sql)
     stmt.setReturnArrays(true)

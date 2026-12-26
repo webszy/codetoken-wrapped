@@ -2,6 +2,8 @@ import { attributeTask } from './referral.ts'
 import { ownerRequest } from '../../owner-request.ts'
 import { readJson } from '../../request.ts'
 import { deleteReport } from '../../report-deletion.ts'
+import { deleteAccount } from '../../account-deletion.ts'
+import { clerkAccount } from '../../clerk-account.ts'
 import { drizzle } from 'drizzle-orm/d1'
 import { z } from 'zod'
 import { collection, createLetterTask, renewLetterTask } from '../../letters/owner.ts'
@@ -24,7 +26,7 @@ function positiveId(value: string) {
   return /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value))
 }
 
-type Action = 'sharing' | 'reviewLetters' | 'deleteReport' | 'overview' | 'history' | 'report' | 'create' | 'status' | 'reissue' | 'letters' | 'createLetter' | 'renewLetter' | 'replaceLetter' | 'cancel'
+type Action = 'deleteAccount' | 'sharing' | 'reviewLetters' | 'deleteReport' | 'overview' | 'history' | 'report' | 'create' | 'status' | 'reissue' | 'letters' | 'createLetter' | 'renewLetter' | 'replaceLetter' | 'cancel'
 
 export function taskEndpoint(action: Action) {
   const readOnly = ['overview', 'history', 'report', 'status', 'letters', 'reviewLetters'].includes(action)
@@ -41,7 +43,7 @@ export function taskEndpoint(action: Action) {
       if (!auth?.isAuthenticated || !auth.userId) return failure(401, 'UNAUTHORIZED')
       if (event.path.includes('?')) return failure(400, 'INVALID_REQUEST')
       const id = getRouterParam(event, 'id') ?? ''
-      if (action !== 'create' && action !== 'overview' && !z.uuidv4().safeParse(id).success) return failure(404, 'NOT_FOUND')
+      if (!['create', 'overview', 'deleteAccount'].includes(action) && !z.uuidv4().safeParse(id).success) return failure(404, 'NOT_FOUND')
 
       let request: Request | undefined
       if (!readOnly) {
@@ -72,7 +74,24 @@ export function taskEndpoint(action: Action) {
         if (parsed instanceof Response) return parsed.status === 413
           ? failure(413, 'REQUEST_TOO_LARGE') : failure(400, 'INVALID_REQUEST')
         body = parsed.input
+        if (auth.sessionClaims?.exp && auth.sessionClaims.exp <= Date.now() / 1000) return failure(401, 'UNAUTHORIZED')
         if (body && typeof body === 'object' && Object.hasOwn(body, '__proto__')) return failure(400, 'INVALID_REQUEST')
+      }
+      if (action === 'deleteAccount') {
+        if (!z.strictObject({ confirmation: z.literal('DELETE') }).safeParse(body).success) return failure(400, 'INVALID_REQUEST')
+        const token = await auth.getToken()
+        if (!token || !auth.sessionId || auth.actor || getRequestHeader(event, 'authorization') !== 'Bearer ' + token) {
+          return failure(401, 'UNAUTHORIZED')
+        }
+        if (!auth.has({ reverification: 'strict_mfa' })) return failure(403, 'REVERIFICATION_REQUIRED')
+        const clerk = clerkAccount(env)
+        if (!await clerk.active(auth.userId, auth.sessionId)) return failure(401, 'UNAUTHORIZED')
+        const status = await deleteAccount(binding, auth.userId, clerk.remove)
+        if (status !== 'deleted') {
+          setResponseHeader(event, 'Retry-After', 60)
+          return failure(503, 'DELETION_PENDING')
+        }
+        return { success: true, data: { status } }
       }
       if (action === 'reviewLetters') {
         const data = await reviewLetters(binding, auth.userId, id)

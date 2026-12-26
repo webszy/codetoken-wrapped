@@ -52,6 +52,7 @@ export function engagementEndpoint(action: 'read' | 'view' | 'like') {
         if (!request) return failure(400)
         const body = await readJson(request, 128, 'REQUEST_TOO_LARGE')
         if (body instanceof Response) return failure(body.status)
+        if (session.sessionClaims?.exp && session.sessionClaims.exp <= Date.now() / 1000) return failure(401)
         if (action === 'like') {
           const parsed = likeBody.safeParse(body.input)
           if (!parsed.success) return failure(400)
